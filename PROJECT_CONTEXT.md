@@ -1,7 +1,7 @@
 ﻿# PROJECT_CONTEXT.md
 
 > **Authoritative project handover document for LLM Gateway v1.**
-> Last updated: 2026-12-12 (local workspace inspection)
+> Last updated: 2026-12-12 (local workspace inspection; DEV DB connectivity verification added)
 > Maintainer rule: update this file after every completed implementation task. Never invent state. Preserve history.
 
 ## Status vocabulary
@@ -23,7 +23,7 @@
 
 **Business objective (BRD):** Give a CTO spend visibility by team/user/model, stop overspending before it happens (402 before provider call), enable two-line SDK adoption, and support a Razorpay-upgrade path (planned). Portfolio objective: live demo, clear architecture, end-to-end quality signal.
 
-**Current reality (verified in repo):** only the initial Next.js scaffold and a minimal Groq chat-completion forwarding slice exist. No auth, rate limiting, budget enforcement, DB, Redis, dashboard data, payments, or real tests are implemented yet.
+**Current reality (verified in repo):** the initial Next.js scaffold and a minimal Groq chat-completion forwarding slice exist. A minimal DEV-only Neon PostgreSQL connectivity verification script (`scripts/verify-db.mjs`, uses `@neondatabase/serverless`, runs `SELECT 1`) exists and passed locally when `DATABASE_URL` was configured. No Drizzle schema/migrations, no DB tables, no request logging, no auth, rate limiting, budget enforcement, Redis, dashboard data, payments, or real automated tests are implemented yet.
 
 ## 2. Business and product requirements references
 
@@ -55,7 +55,7 @@
 
 ### Planned by docs but NOT installed/implemented
 
-Neon Postgres, Drizzle ORM + drizzle-kit, Upstash Redis + `@upstash/ratelimit`, Zod, Vitest, Playwright, GitHub Actions CI, Auth.js/Clerk, Razorpay, shadcn/ui/Recharts (dashboard), Gemini provider integration.
+Drizzle ORM + drizzle-kit, Upstash Redis + `@upstash/ratelimit`, Zod, Vitest, Playwright, GitHub Actions CI, Auth.js/Clerk, Razorpay, shadcn/ui/Recharts (dashboard), Gemini provider integration, and actual DB schema/migrations/tables. Neon Postgres connectivity is now minimally verifiable via script, but not integrated into app runtime.
 
 ## 4. Current architecture and folder structure
 
@@ -71,13 +71,15 @@ next.config.ts
 tsconfig.json
 eslint.config.mjs
 next-env.d.ts
-.env.example                  # placeholder only; not tracked
+.env.example                  # placeholders only; not tracked
 .env.local                    # exists locally; ignored/untracked (contents not inspected)
 docs/
   CLAUDE.md
   brd.md
   prd.md
 public/                       # default Next.js SVG assets
+scripts/
+  verify-db.mjs               # DEV DB connectivity check (SELECT 1)
 src/
   app/
     favicon.ico
@@ -98,7 +100,8 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 - **Gateway endpoint:** `POST /api/v1/chat/completions` implemented as a Route Handler (`src/app/api/v1/chat/completions/route.ts`).
 - **Flow implemented:** parse JSON body -> basic structural validation (`model` non-empty string, `messages` non-empty array) -> read `GROQ_API_KEY` from env -> forward request to Groq `https://api.groq.com/openai/v1/chat/completions` via native `fetch` -> return upstream response body/status/content-type passthrough.
 - **Error handling implemented:** invalid JSON / invalid basic shape => 400 OpenAI-style error; missing `GROQ_API_KEY` => 500 OpenAI-style error; fetch/network failure => 502 OpenAI-style error.
-- **Not implemented:** gateway key auth, rate limit, budget check, model registry lookup/routing, request logging, cost calc, tags, streaming, dashboard, DB, Redis, auth, payments.
+- **DB connectivity verification (DEV-only):** `scripts/verify-db.mjs` loads `DATABASE_URL` from environment, creates a Neon SQL client (`@neondatabase/serverless`), executes `SELECT 1 AS ok`, and exits non-zero on missing config/unexpected result/error. It prints safe messages only (no connection string/credentials).
+- **Not implemented:** gateway key auth, rate limit, budget check, model registry lookup/routing, request logging, cost calc, tags, streaming, dashboard, app DB integration/Drizzle/migrations/tables, Redis, auth, payments.
 
 ### Important structure note (doc/code mismatch)
 
@@ -114,7 +117,8 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 | OpenAI-style error responses for 400/500/502 local gateway errors | Implemented, Verified by code inspection | `errorResponse()` in route returns `{error:{message,type,code}}`. |
 | Upstream response passthrough (status/body/content-type) | Implemented, Verified by code inspection | Route reads `upstream.arrayBuffer()` and returns `new Response(...)` with upstream status and content-type. |
 | Manual local test script using OpenAI SDK (`test.mjs`) | Implemented, Verified by code inspection | Uses `openai` SDK with `baseURL: http://localhost:3000/api/v1`; model `openai/gpt-oss-20b`. |
-| `.env.example` placeholder for `GROQ_API_KEY` | Implemented, Verified | File contains `GROQ_API_KEY=` only; not tracked by git (`.gitignore` uses `.env*`). |
+| `.env.example` placeholders for required env var names | Implemented, Verified | File contains `GROQ_API_KEY=` and `DATABASE_URL=` only (no values/secrets); not tracked by git (`.gitignore` uses `.env*`). |
+| DEV PostgreSQL connectivity verification script (`scripts/verify-db.mjs`, Neon) | Implemented, Tested, Verified (local) | Uses `@neondatabase/serverless` and `SELECT 1`; `node --env-file=.env.local scripts/verify-db.mjs` passed on 2026-12-12 when local `DATABASE_URL` was configured. No secrets printed. |
 
 ## 6. Features implemented but not yet verified
 
@@ -126,7 +130,7 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 
 ## 7. Features currently in progress
 
-- **Documentation handover setup (this task):** `PROJECT_CONTEXT.md` created; `AGENTS.md` has an uncommitted maintenance-rule update (see section 12). No application feature is in progress.
+- None. (Last completed task: DEV DB connectivity verification; docs updated in this same task.)
 
 ## 8. Features not yet implemented
 
@@ -148,7 +152,9 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 - **SD-01** seed script. **Pending.**
 
 ### Infrastructure/quality
-- Neon Postgres + Drizzle schema/migrations. **Pending.**
+- App-integrated Neon Postgres client/module. **Pending.**
+- Drizzle ORM + schema + migrations. **Pending.**
+- `request_logs` table / DB logging. **Pending.**
 - Upstash Redis. **Pending.**
 - Vitest/Playwright/GitHub Actions. **Pending.**
 - `/logs` page and all dashboard pages. **Pending.**
@@ -160,7 +166,8 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 | 2026-12-11 | Initial Next.js app created from Create Next App (scaffold, docs/rules baseline). | Implemented, Verified | Git commit `8e63653` (`Initial commit from Create Next App`) |
 | 2026-12-11 23:47:54 +0530 | Week 1 Task 2 slice: added Groq forwarding route, `test.mjs`, `.env.example` placeholder, `openai` devDependency; added docs copies (`docs/CLAUDE.md`, `docs/brd.md`, `docs/prd.md`). | Implemented, Verified (code+git) | Git commit `41f8367` (`feat(GW-01): add Groq chat completion forwarding`) |
 | 2026-12-11 (session, reported) | Fixed `test.mjs` model from retired `llama-3.1-8b-instant` to `openai/gpt-oss-20b`; lint/build reported passing; user reported local E2E success. | Implemented/Fixed (model change in repo), E2E reported-not-reindependently-run | Current `test.mjs` uses `openai/gpt-oss-20b`; commit contains final file state. Prior lint/build/E2E reported in conversation; lint/build re-run by agent on 2026-12-12. |
-| 2026-12-12 | Created `PROJECT_CONTEXT.md` and updated `AGENTS.md` with permanent maintenance rule. | Implemented, Pending commit/approval | Working tree changes (`PROJECT_CONTEXT.md` new, `AGENTS.md` modified). |
+| 2026-12-12 | Created `PROJECT_CONTEXT.md` and updated `AGENTS.md` with permanent maintenance rule. | Implemented, Verified, Committed (local) | Commit `08af190` (`docs: add project context handover`). |
+| 2026-12-12 | DEV DB connectivity verification (Neon) configured. | Implemented, Tested, Verified (local) | Added `@neondatabase/serverless` dependency; added `DATABASE_URL=` placeholder to `.env.example`; created `scripts/verify-db.mjs` (`SELECT 1`). Verification: `node --env-file=.env.local scripts/verify-db.mjs` passed; `npm run lint` passed; `npm run build` passed. No Drizzle/tables/migrations; no app route/UI changes. |
 
 ## 10. Bugs encountered, root causes and fixes
 
@@ -180,6 +187,7 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 | Install `openai` as devDependency | Only needed for local `test.mjs` script currently. | `package.json` |
 | Keep `.env.example` placeholder-only and ignored by existing `.env*` rule | Prevent secret leaks; avoid tracking local env templates with sensitive values. | `.env.example`, `.gitignore` |
 | Do not implement auth/logging/DB/Redis/rate limit/budget yet | Explicit scope constraint: one small verifiable slice (Week 1 Task 2). | Commit/code scope |
+| Use `@neondatabase/serverless` for DEV DB connectivity check | Approved by user; Neon-aligned driver; minimal way to verify `DATABASE_URL` connectivity without introducing Drizzle/schema/migrations in this task. | `package.json`, `scripts/verify-db.mjs` |
 
 ## 12. Files created, modified and deleted
 
@@ -194,16 +202,17 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 
 ### Working tree (uncommitted, current)
 
-- Created: `PROJECT_CONTEXT.md`.
-- Modified: `AGENTS.md` (added PROJECT_CONTEXT maintenance rule + continuous-maintenance section earlier in session; this task adds/keeps PROJECT_CONTEXT rule).
+- Created: `scripts/verify-db.mjs`.
+- Modified: `package.json`, `package-lock.json`, `.env.example` (placeholder name only), `PROJECT_CONTEXT.md`.
 - Deleted: none.
-- Exists locally but untracked/ignored: `.env.local` (ignored), `.env.example` (ignored by `.env*`).
+- Exists locally but untracked/ignored: `.env.local` (ignored; contains local secret value, not inspected/recorded). `.env.example` remains ignored by `.env*` and is not tracked.
 
 ## 13. Dependencies added, removed or upgraded
 
 | Change | Package | Version | Why | Evidence |
 |---|---|---|---|---|
 | Added (devDependency) | `openai` | `^7.72.0` | Local test script (`test.mjs`) uses official OpenAI SDK. | `package.json`, commit `41f8367` |
+| Added (dependency) | `@neondatabase/serverless` | `^1.2.2` | DEV Neon PostgreSQL connectivity verification script (`SELECT 1`) with Neon-aligned driver; approved by user. | `package.json`, `package-lock.json`, `scripts/verify-db.mjs` |
 
 No other dependency additions/removals/upgrades were made. (npm install emitted peer-dependency warnings from existing eslint ecosystem; no dependency changes were applied to resolve them.)
 
@@ -212,9 +221,10 @@ No other dependency additions/removals/upgrades were made. (npm install emitted 
 | Variable | Purpose | Where used | Required now | Secret? |
 |---|---|---|---|---|
 | `GROQ_API_KEY` | Server-side Groq provider API key used to forward chat completion requests upstream. | `src/app/api/v1/chat/completions/route.ts` (`process.env.GROQ_API_KEY`) | Yes, for gateway forwarding to Groq | Yes |
+| `DATABASE_URL` | PostgreSQL (Neon DEV) connection string for DB connectivity verification; future DB integration/migrations will also use it. | `scripts/verify-db.mjs` (`process.env.DATABASE_URL`); `.env.example` placeholder | Yes, for DB connectivity verification script / future DB tasks | Yes |
 | `GATEWAY_API_KEY` | Client-side key value passed to OpenAI SDK in local test script; gateway currently does not validate it. Default fallback in script is a non-secret local placeholder. | `test.mjs` (`process.env.GATEWAY_API_KEY ?? "local-test-key"`) | No (optional local override) | No (test placeholder) |
 
-**Not present / not implemented yet (from docs, future):** `USD_TO_INR`, DB/Redis/Auth/Razorpay-related env vars, etc. Do not assume names/values beyond what code/templates currently reference.
+**Not present / not implemented yet (from docs, future):** `USD_TO_INR`, Redis/Auth/Razorpay-related env vars, etc. Do not assume names/values beyond what code/templates currently reference.
 
 ## 15. Tests executed and their actual results
 
@@ -224,6 +234,9 @@ No other dependency additions/removals/upgrades were made. (npm install emitted 
 | 2026-12-12 (this session) | `npm run build` | **PASS** | Next.js 16.5.1 (Turbopack) production build completed; routes included `ƒ /api/v1/chat/completions` (dynamic) and static `/` pages. |
 | 2026-12-12 (this session) | `git status --short --branch` / `git log --oneline -n 10` | **Observed** | Confirmed clean-before-doc-task history (`41f8367`, `8e63653`) and current modified/untracked doc files during this task. |
 | 2026-12-12 (this session) | `git check-ignore -v .env.local` / `.env.example` | **PASS (ignored)** | Both matched `.gitignore` `.env*` rule; neither tracked. |
+| 2026-12-12 (this session) | `node --env-file=.env.local scripts/verify-db.mjs` | **PASS** | Output: `Database connectivity check passed (SELECT 1).` Confirms local `DATABASE_URL` connectivity/query worked; no secret printed. |
+| 2026-12-12 (this session) | `npm run lint` (after DB connectivity task changes) | **PASS** | Exited successfully. |
+| 2026-12-12 (this session) | `npm run build` (after DB connectivity task changes) | **PASS** | Next.js 16.5.1 (Turbopack) build completed successfully; same route set. |
 | Previously reported in conversation (not rerun this session) | `npm run dev` + `node test.mjs` (local E2E against Groq through gateway) | **Reported PASS by user** | Not independently re-verified in this session. Required real local `GROQ_API_KEY` and external Groq availability. |
 | Previously reported in conversation (same slice) | `npm run lint` / `npm run build` after model fix | **Reported PASS** | Reconfirmed by agent on 2026-12-12. |
 
@@ -234,11 +247,12 @@ No other dependency additions/removals/upgrades were made. (npm install emitted 
 - No gateway authentication/rate limiting/budget enforcement/logging/costing yet (major PRD requirements pending).
 - Gateway currently accepts any non-empty `model` and forwards it to Groq only (no model registry, no Gemini routing).
 - No streaming support.
-- No DB/Redis integration.
+- DB connectivity is only a standalone DEV verification script; no app runtime DB module, no Drizzle schema/migrations, no tables, no request logging.
+- No Redis integration.
 - No dashboard/UI beyond default Next.js starter page.
 - No automated tests (unit/integration/e2e/CI).
 - `test.mjs` is a manual script, not a CI test; it depends on local server + real Groq key + network.
-- `.env.local` exists locally (ignored) but was not inspected; actual key presence/validity is unknown.
+- `.env.local` exists locally (ignored) and now contains a local `DATABASE_URL` entry (presence only observed; value not inspected/recorded). Real key validity for Groq/DB depends on local config.
 - `docs/LLM Gateway v1 — BRD & PRD.pdf` requested by handover instructions is missing; repo has `docs/brd.md` and `docs/prd.md` instead.
 - Repo has no configured git remote in this workspace (push/deploy not evidenced).
 - Build emits a lockfile-root warning due to detected parent lockfile; not addressed (not part of this task).
