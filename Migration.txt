@@ -1,0 +1,140 @@
+﻿# Migration Governance (LLM Gateway v1)
+
+This project uses **Drizzle ORM + Drizzle Kit** for PostgreSQL (Neon) schema migrations.
+
+## Purpose
+- Provide a safe, reviewable, version-controlled database migration workflow.
+- Ensure the same reviewed SQL migrations are promoted across environments.
+- Prevent accidental schema drift or silent migration edits.
+
+## Source of truth
+- **Schema source:** `src/lib/db/schema.ts` (and future schema modules it exports)
+- **Generated migrations:** `drizzle/` (SQL files + Drizzle metadata/journal/snapshots)
+- **Migration framework config:** `drizzle.config.ts`
+- **Human-readable migration history log:** `Migrations History/README.md` (and future entries)
+
+Do not treat this file as a replacement for Drizzle-generated migration files or metadata.
+
+## Required environment variables
+- `DATABASE_URL` (secret): PostgreSQL connection string for the target environment (DEV/QA/UAT/PROD).
+
+Rules:
+- Never hardcode credentials.
+- Never print or log connection strings.
+- Never commit `.env.local` or real secrets.
+- Use the correct environment's `DATABASE_URL` when applying migrations.
+
+## Approved tools / commands
+
+### Install / setup
+- `npm install` (installs dependencies)
+- Drizzle packages already configured: `drizzle-orm` (dependency), `drizzle-kit` (devDependency)
+
+### Generate a migration (SQL)
+Use generation only. **Do not use `drizzle-kit push`.**
+
+```powershell
+# Preferred (explicit config)
+npm run db:generate -- --name <descriptive_name>
+
+# Equivalent
+npx drizzle-kit generate --config=drizzle.config.ts --name <descriptive_name>
+```
+
+Notes:
+- Migration filenames follow Drizzle's generated timestamp/ordering convention.
+- Review the generated SQL before applying.
+- If there are no schema changes, Drizzle may report no changes / produce no migration. Do not create fake migrations.
+
+### Inspect / review generated SQL
+```powershell
+# List generated migration files
+Get-ChildItem drizzle -Recurse
+
+# Review a specific SQL migration
+Get-Content drizzle/<migration_file>.sql
+```
+
+Also review Drizzle metadata under `drizzle/meta/` (journal/snapshots) when generated. Do not manually invent journal entries or snapshots.
+
+### Check migration status/history (configured command; do not guess)
+```powershell
+# Requires DATABASE_URL for the target environment
+npm run db:status
+```
+
+This uses Drizzle Kit's migration status/check command against the configured DB. Run only against the intended environment.
+
+### Apply migrations (configured command; DO NOT run without explicit approval)
+```powershell
+# Requires DATABASE_URL for the target environment
+npm run db:migrate
+```
+
+This applies Drizzle migrations from `drizzle/` to the target database. **Never run against QA/UAT/PROD without explicit authorization and environment confirmation.**
+
+## Migration workflow (required)
+
+1. **Plan** the schema change (small, reviewed task; update docs as needed).
+2. **Edit schema** in `src/lib/db/schema.ts` (or approved schema modules).
+3. **Generate** migration SQL with `npm run db:generate -- --name <name>`.
+4. **Review** generated SQL and metadata (`drizzle/` + `drizzle/meta/`).
+5. **Record** the migration in `Migrations History/README.md` (or a new history entry file) with status `generated/reviewed`.
+6. **Apply to DEV only** after explicit approval, using DEV `DATABASE_URL`.
+7. **Verify** app behavior and DB state.
+8. **Promote the same reviewed SQL migration files** to QA/UAT/PROD (no regeneration per environment).
+9. **Update docs** (`PROJECT_CONTEXT.md`, and history) with actual results.
+
+## Governance rules (must follow)
+
+- Generate migrations; **never use `drizzle-kit push`** for this project.
+- Every schema change must have a reviewed SQL migration.
+- Never silently edit an already-applied migration.
+- An unapplied migration may be corrected or removed **after review** (and before apply), then regenerated if needed.
+- An applied migration must be corrected through a **new forward migration**, except where a formally approved recovery procedure requires restoration.
+- Do not assume Drizzle provides automatic rollback. Rollback/recovery is manual and must be planned.
+- Promote the same reviewed SQL migration files from DEV to QA, UAT, and PROD. **Do not regenerate migrations independently for each environment.**
+- Use the appropriate environment's `DATABASE_URL` when applying migrations.
+- Never run production migrations from a local development environment without explicit authorization.
+- Keep database credentials out of Git and documentation.
+
+## Failed migration handling
+
+If a migration fails:
+1. **Stop** further apply attempts.
+2. Capture the exact error and the migration name (no secrets).
+3. Inspect DB state and Drizzle migration history tables/status.
+4. Determine whether partial changes were applied.
+5. **Do not delete applied migration history** to "fix" the problem.
+6. Preferred recovery: create a new forward corrective migration after review.
+7. If manual DB repair is required, document every step and get explicit approval before running it.
+
+## Rollback / recovery strategy (manual)
+
+Drizzle Kit migrations are forward SQL migrations; **automatic rollback is not assumed**.
+
+Safe recovery options (choose based on review):
+- **Forward fix (preferred):** add a new migration that reverses/corrects the change.
+- **Restore from backup/snapshot (environment-approved):** use platform backup/restore procedures for DEV/QA/UAT/PROD as appropriate.
+- **Manual SQL recovery (high risk):** only with explicit approval, reviewed script, and full record in migration history.
+
+Never "simulate rollback" by deleting an already-applied migration file or metadata.
+
+## Environment promotion rules (DEV -> QA -> UAT -> PROD)
+
+- **DEV:** generate/review/apply first. Verify.
+- **QA:** apply the same reviewed migration files with QA `DATABASE_URL`.
+- **UAT:** apply the same reviewed migration files with UAT `DATABASE_URL` after QA verification.
+- **PROD:** apply the same reviewed migration files with PROD `DATABASE_URL` only after explicit authorization, backup/readiness checks, and approved deployment window.
+
+For every promotion:
+- Confirm target environment and `DATABASE_URL` source.
+- Confirm migration file list/order.
+- Confirm backup/restore path (especially UAT/PROD).
+- Record application date/status in `Migrations History/`.
+
+## Current status (this task)
+- Migration framework configured (Drizzle ORM + Drizzle Kit + Neon adapter/config/scripts/docs).
+- **No application tables created.**
+- **No application schema migration generated.**
+- **No migrations applied to any database.**

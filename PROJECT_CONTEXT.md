@@ -23,7 +23,7 @@
 
 **Business objective (BRD):** Give a CTO spend visibility by team/user/model, stop overspending before it happens (402 before provider call), enable two-line SDK adoption, and support a Razorpay-upgrade path (planned). Portfolio objective: live demo, clear architecture, end-to-end quality signal.
 
-**Current reality (verified in repo):** the initial Next.js scaffold and a minimal Groq chat-completion forwarding slice exist. A minimal DEV-only Neon PostgreSQL connectivity verification script (`scripts/verify-db.mjs`, uses `@neondatabase/serverless`, runs `SELECT 1`) exists and passed locally when `DATABASE_URL` was configured. No Drizzle schema/migrations, no DB tables, no request logging, no auth, rate limiting, budget enforcement, Redis, dashboard data, payments, or real automated tests are implemented yet.
+**Current reality (verified in repo):** the initial Next.js scaffold and a minimal Groq chat-completion forwarding slice exist. A minimal DEV-only Neon PostgreSQL connectivity verification script (`scripts/verify-db.mjs`, uses `@neondatabase/serverless`, runs `SELECT 1`) exists and passed locally when `DATABASE_URL` was configured. Drizzle ORM/Drizzle Kit migration framework is now configured (Neon HTTP adapter, `drizzle.config.ts`, empty schema placeholder, migration commands, governance docs). No application DB tables/schema migrations have been generated or applied, and no request logging, auth, rate limiting, budget enforcement, Redis, dashboard data, payments, or real automated tests are implemented yet.
 
 ## 2. Business and product requirements references
 
@@ -53,9 +53,15 @@
 | Node.js (local machine) | `v26.13.1` | `node -v` on 2026-12-12 |
 | npm (local machine) | `10.8.1` | `npm -v` on 2026-12-12 |
 
+### Configured in this task (framework only)
+
+- Drizzle ORM (`drizzle-orm@^0.45.4`) + Drizzle Kit (`drizzle-kit@^0.31.11`) installed.
+- `drizzle.config.ts` configured (PostgreSQL dialect, `./src/lib/db/schema.ts`, output `./drizzle`, `DATABASE_URL` from env).
+- Migration commands configured (`db:generate`, `db:migrate`, `db:status`); **no migration was applied**.
+
 ### Planned by docs but NOT installed/implemented
 
-Drizzle ORM + drizzle-kit, Upstash Redis + `@upstash/ratelimit`, Zod, Vitest, Playwright, GitHub Actions CI, Auth.js/Clerk, Razorpay, shadcn/ui/Recharts (dashboard), Gemini provider integration, and actual DB schema/migrations/tables. Neon Postgres connectivity is now minimally verifiable via script, but not integrated into app runtime.
+Upstash Redis + `@upstash/ratelimit`, Zod, Vitest, Playwright, GitHub Actions CI, Auth.js/Clerk, Razorpay, shadcn/ui/Recharts (dashboard), Gemini provider integration. No app DB runtime module, no application schema tables, no generated/applied application migrations yet.
 
 ## 4. Current architecture and folder structure
 
@@ -101,7 +107,8 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 - **Flow implemented:** parse JSON body -> basic structural validation (`model` non-empty string, `messages` non-empty array) -> read `GROQ_API_KEY` from env -> forward request to Groq `https://api.groq.com/openai/v1/chat/completions` via native `fetch` -> return upstream response body/status/content-type passthrough.
 - **Error handling implemented:** invalid JSON / invalid basic shape => 400 OpenAI-style error; missing `GROQ_API_KEY` => 500 OpenAI-style error; fetch/network failure => 502 OpenAI-style error.
 - **DB connectivity verification (DEV-only):** `scripts/verify-db.mjs` loads `DATABASE_URL` from environment, creates a Neon SQL client (`@neondatabase/serverless`), executes `SELECT 1 AS ok`, and exits non-zero on missing config/unexpected result/error. It prints safe messages only (no connection string/credentials).
-- **Not implemented:** gateway key auth, rate limit, budget check, model registry lookup/routing, request logging, cost calc, tags, streaming, dashboard, app DB integration/Drizzle/migrations/tables, Redis, auth, payments.
+- **Migration framework (DEV/framework only):** `drizzle.config.ts` uses `defineConfig` with PostgreSQL dialect, schema `./src/lib/db/schema.ts`, output `./drizzle`, and `dbCredentials.url = process.env.DATABASE_URL ?? ""` (no hardcoded credentials). `src/lib/db/schema.ts` is an empty placeholder (exports no tables). Governance/docs: `Migration.txt`, `Migrations History/README.md`.
+- **Not implemented:** gateway key auth, rate limit, budget check, model registry lookup/routing, request logging, cost calc, tags, streaming, dashboard, app DB runtime integration, application tables/migrations (including `request_logs`), Redis, auth, payments.
 
 ### Important structure note (doc/code mismatch)
 
@@ -119,6 +126,7 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 | Manual local test script using OpenAI SDK (`test.mjs`) | Implemented, Verified by code inspection | Uses `openai` SDK with `baseURL: http://localhost:3000/api/v1`; model `openai/gpt-oss-20b`. |
 | `.env.example` placeholders for required env var names | Implemented, Verified | File contains `GROQ_API_KEY=` and `DATABASE_URL=` only (no values/secrets); not tracked by git (`.gitignore` uses `.env*`). |
 | DEV PostgreSQL connectivity verification script (`scripts/verify-db.mjs`, Neon) | Implemented, Tested, Verified (local) | Uses `@neondatabase/serverless` and `SELECT 1`; `node --env-file=.env.local scripts/verify-db.mjs` passed on 2026-12-12 when local `DATABASE_URL` was configured. No secrets printed. |
+| Drizzle migration framework configured (DEV) | Implemented, Verified (config/commands) | `drizzle-orm` + `drizzle-kit` installed; `drizzle.config.ts` + empty `src/lib/db/schema.ts` + `Migration.txt` + `Migrations History/README.md` created; `db:generate/db:migrate/db:status` scripts added. `npm run db:generate -- --name should_not_create` reported `0 tables` / no schema changes (no migration created). `db:migrate`/`db:status` not executed. |
 
 ## 6. Features implemented but not yet verified
 
@@ -130,7 +138,7 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 
 ## 7. Features currently in progress
 
-- None. (Last completed task: DEV DB connectivity verification; docs updated in this same task.)
+- None. (Last completed task: Drizzle migration framework setup; docs updated in this same task.)
 
 ## 8. Features not yet implemented
 
@@ -153,7 +161,7 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 
 ### Infrastructure/quality
 - App-integrated Neon Postgres client/module. **Pending.**
-- Drizzle ORM + schema + migrations. **Pending.**
+- First application schema migration (`request_logs`). **Pending (next task).**
 - `request_logs` table / DB logging. **Pending.**
 - Upstash Redis. **Pending.**
 - Vitest/Playwright/GitHub Actions. **Pending.**
@@ -168,6 +176,7 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 | 2026-12-11 (session, reported) | Fixed `test.mjs` model from retired `llama-3.1-8b-instant` to `openai/gpt-oss-20b`; lint/build reported passing; user reported local E2E success. | Implemented/Fixed (model change in repo), E2E reported-not-reindependently-run | Current `test.mjs` uses `openai/gpt-oss-20b`; commit contains final file state. Prior lint/build/E2E reported in conversation; lint/build re-run by agent on 2026-12-12. |
 | 2026-12-12 | Created `PROJECT_CONTEXT.md` and updated `AGENTS.md` with permanent maintenance rule. | Implemented, Verified, Committed (local) | Commit `08af190` (`docs: add project context handover`). |
 | 2026-12-12 | DEV DB connectivity verification (Neon) configured. | Implemented, Tested, Verified (local) | Added `@neondatabase/serverless` dependency; added `DATABASE_URL=` placeholder to `.env.example`; created `scripts/verify-db.mjs` (`SELECT 1`). Verification: `node --env-file=.env.local scripts/verify-db.mjs` passed; `npm run lint` passed; `npm run build` passed. No Drizzle/tables/migrations; no app route/UI changes. |
+| 2026-12-12 | Drizzle migration framework configured (DEV). | Implemented, Verified (config/commands), Not applied | Added `drizzle-orm@^0.45.4` and `drizzle-kit@^0.31.11`; created `drizzle.config.ts` (PostgreSQL + Neon/`DATABASE_URL` env), `src/lib/db/schema.ts` (empty placeholder, no tables), `Migration.txt`, `Migrations History/README.md`; added `db:generate/db:migrate/db:status` scripts. Verified `npm run db:generate -- --name should_not_create` => `0 tables` / no schema changes (no migration created). Did **not** run `db:migrate`/`db:status` against DB. Lint/build passed. No app schema migration generated/applied. |
 
 ## 10. Bugs encountered, root causes and fixes
 
@@ -188,6 +197,9 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 | Keep `.env.example` placeholder-only and ignored by existing `.env*` rule | Prevent secret leaks; avoid tracking local env templates with sensitive values. | `.env.example`, `.gitignore` |
 | Do not implement auth/logging/DB/Redis/rate limit/budget yet | Explicit scope constraint: one small verifiable slice (Week 1 Task 2). | Commit/code scope |
 | Use `@neondatabase/serverless` for DEV DB connectivity check | Approved by user; Neon-aligned driver; minimal way to verify `DATABASE_URL` connectivity without introducing Drizzle/schema/migrations in this task. | `package.json`, `scripts/verify-db.mjs` |
+| Use `drizzle-orm/neon-http` + Drizzle Kit with PostgreSQL dialect | Matches approved stack and existing Neon serverless driver; suitable for Next.js/serverless; keeps migration config explicit (`drizzle.config.ts` reads `DATABASE_URL` from env). | `drizzle.config.ts`, `package.json` |
+| No `drizzle-kit push`; generate/review/apply only | Enforces reviewed SQL migration workflow and safer promotion across environments. | `Migration.txt`, npm scripts |
+| Empty `src/lib/db/schema.ts` placeholder (no tables) | Allows framework setup without creating app schema/migrations yet; real schema will be added in next task. | `src/lib/db/schema.ts` |
 
 ## 12. Files created, modified and deleted
 
@@ -202,8 +214,8 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 
 ### Working tree (uncommitted, current)
 
-- Created: `scripts/verify-db.mjs`.
-- Modified: `package.json`, `package-lock.json`, `.env.example` (placeholder name only), `PROJECT_CONTEXT.md`.
+- Created: `drizzle.config.ts`, `src/lib/db/schema.ts`, `Migration.txt`, `Migrations History/README.md`.
+- Modified: `package.json`, `package-lock.json`, `PROJECT_CONTEXT.md`.
 - Deleted: none.
 - Exists locally but untracked/ignored: `.env.local` (ignored; contains local secret value, not inspected/recorded). `.env.example` remains ignored by `.env*` and is not tracked.
 
@@ -213,8 +225,10 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 |---|---|---|---|---|
 | Added (devDependency) | `openai` | `^7.72.0` | Local test script (`test.mjs`) uses official OpenAI SDK. | `package.json`, commit `41f8367` |
 | Added (dependency) | `@neondatabase/serverless` | `^1.2.2` | DEV Neon PostgreSQL connectivity verification script (`SELECT 1`) with Neon-aligned driver; approved by user. | `package.json`, `package-lock.json`, `scripts/verify-db.mjs` |
+| Added (dependency) | `drizzle-orm` | `^0.45.4` | Runtime ORM/query layer per approved stack; required for Drizzle schema/migrations framework. | `package.json`, `package-lock.json` |
+| Added (devDependency) | `drizzle-kit` | `^0.31.11` | Migration generation/status/apply CLI tooling (dev-time). | `package.json`, `package-lock.json` |
 
-No other dependency additions/removals/upgrades were made. (npm install emitted peer-dependency warnings from existing eslint ecosystem; no dependency changes were applied to resolve them.)
+No other dependency additions/removals/upgrades were made. (npm install emitted peer-dependency warnings from existing eslint ecosystem; npm reported 4 moderate vulnerabilities during drizzle-kit install — not remediated in this task.)
 
 ## 14. Required environment variables (names and purposes only)
 
@@ -223,6 +237,8 @@ No other dependency additions/removals/upgrades were made. (npm install emitted 
 | `GROQ_API_KEY` | Server-side Groq provider API key used to forward chat completion requests upstream. | `src/app/api/v1/chat/completions/route.ts` (`process.env.GROQ_API_KEY`) | Yes, for gateway forwarding to Groq | Yes |
 | `DATABASE_URL` | PostgreSQL (Neon DEV) connection string for DB connectivity verification; future DB integration/migrations will also use it. | `scripts/verify-db.mjs` (`process.env.DATABASE_URL`); `.env.example` placeholder | Yes, for DB connectivity verification script / future DB tasks | Yes |
 | `GATEWAY_API_KEY` | Client-side key value passed to OpenAI SDK in local test script; gateway currently does not validate it. Default fallback in script is a non-secret local placeholder. | `test.mjs` (`process.env.GATEWAY_API_KEY ?? "local-test-key"`) | No (optional local override) | No (test placeholder) |
+
+**Migration command env note:** `db:generate` currently reads `drizzle.config.ts` which requires `DATABASE_URL` to be present in the process environment for Drizzle config evaluation. `db:migrate`/`db:status` also require target-environment `DATABASE_URL`; they were configured but not executed.
 
 **Not present / not implemented yet (from docs, future):** `USD_TO_INR`, Redis/Auth/Razorpay-related env vars, etc. Do not assume names/values beyond what code/templates currently reference.
 
