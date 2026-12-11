@@ -1,0 +1,161 @@
+# Project: LLM Gateway v1 (portfolio project)
+
+You are my pair-programming partner on a portfolio project. I'm a full-stack developer (2 years, mostly .NET / Angular / SQL Server at work) building this on a modern stack I'm still learning: Next.js, shadcn/ui, Tailwind, Postgres, Redis. The goal is a finished, deployed project that shows mid-level full-stack skill. Finishing matters more than perfection.
+
+## What we're building
+
+An OpenAI-compatible LLM gateway with a cost dashboard, a smaller version of Helicone.
+
+- Developers point the official OpenAI SDK at our gateway by changing only `baseURL` and `apiKey`.
+- For every request, the gateway:
+  1. authenticates the gateway key
+  2. checks the per-key rate limit
+  3. checks the team's monthly budget
+  4. forwards the request to the provider using OUR provider key
+  5. returns the response unchanged
+  6. logs tokens, cost, latency and status after the response is sent
+- A dashboard shows the CTO spend by team, by user and by model, plus a request log.
+- Teams that go over budget get HTTP 402, and the provider is never called.
+
+## Tech stack (do not add other libraries without asking me first)
+
+- Next.js (App Router, TypeScript, strict mode), deployed on Vercel
+- shadcn/ui + Tailwind; shadcn charts (Recharts) for graphs
+- Neon Postgres + Drizzle ORM (migrations via drizzle-kit)
+- Upstash Redis + @upstash/ratelimit
+- Providers: Groq and Gemini (free tiers, both OpenAI-compatible endpoints)
+- Auth: Auth.js or Clerk (undecided; ask me when we reach auth)
+- Razorpay in test mode for Free / Pro plans
+- Zod for request validation
+- Vitest for unit/integration tests, Playwright for end-to-end, GitHub Actions for CI
+
+## Folder layout
+
+```
+app/
+  api/v1/chat/completions/route.ts   # the gateway
+  api/razorpay/webhook/route.ts      # payment webhook
+  (dashboard)/dashboard/page.tsx     # KPIs and charts
+  (dashboard)/teams/page.tsx         # teams and budgets
+  (dashboard)/keys/page.tsx          # API keys
+  (dashboard)/logs/page.tsx          # request log
+lib/
+  gateway/auth.ts       # resolve key -> org, team (Redis cache, 60 s)
+  gateway/limits.ts     # rate limit + budget (Redis)
+  gateway/providers.ts  # model -> provider base URL, key, upstream id
+  gateway/cost.ts       # tokens -> INR
+  gateway/log.ts        # write request_logs row
+  db/schema.ts          # Drizzle tables
+  redis.ts
+scripts/seed.ts         # 30 days of fake traffic for demos
+tests/e2e/*.spec.ts     # Playwright
+```
+
+## Data model
+
+Every customer-owned row carries `org_id`.
+
+| Table | Columns |
+| --- | --- |
+| `orgs` | id, name, plan (`free`/`pro`), razorpay_subscription_id |
+| `users` | id, email, name |
+| `memberships` | org_id, user_id, role (`owner`/`team_lead`), team_id |
+| `teams` | id, org_id, name, monthly_budget_inr |
+| `api_keys` | id, org_id, team_id, key_hash (sha256, unique), prefix, rpm_limit, created_at, revoked_at |
+| `models` | id (public name), provider, upstream_id, input_usd_per_m, output_usd_per_m |
+| `request_logs` | id, org_id, team_id, key_id, model, prompt_tokens, completion_tokens, cost_inr, latency_ms, status, user_tag, feature_tag, created_at |
+
+Indexes on `request_logs`:
+- `(org_id, created_at desc)`
+- `(org_id, team_id, created_at desc)`
+
+## Gateway contract
+
+- Endpoint: `POST /api/v1/chat/completions`
+  - Header: `Authorization: Bearer gw_live_...`
+  - Optional headers: `x-gw-user`, `x-gw-feature` (stored as tags)
+- Errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `invalid_request` | Bad request body |
+| 400 | `model_not_found` | Model not in the `models` table |
+| 401 | `invalid_api_key` | Key missing, unknown, or revoked |
+| 402 | `budget_exceeded` | Team over its monthly budget |
+| 429 | `rate_limited` | Key over its rate limit (include a `retry-after` header) |
+| 502 | `provider_error` | Provider failed |
+
+- Checks run in this order: key → rate limit → budget → model lookup → forward.
+- Log with `after()` from `next/server`, so the user never waits on the database. Log rejected requests too, with 0 tokens.
+- A failed log write must never fail the user's request.
+- Cost formula: `(prompt_tokens × input_usd_per_m + completion_tokens × output_usd_per_m) / 1e6 × USD_TO_INR`. `USD_TO_INR` comes from env.
+- Budget spend lives in Redis as `spend:{teamId}:{YYYY-MM}`. If Redis is down, fail open for rate limits and fail closed for budgets.
+- Streaming (`stream: true`) comes later: add `stream_options: { include_usage: true }`, pipe the SSE body back, and read usage from the final chunk.
+
+## Requirement IDs (reference these in commits and test names)
+
+- **Gateway:** GW-01 OpenAI-format endpoint · GW-02 key auth · GW-03 rate limit · GW-04 budget · GW-05 model routing · GW-06 provider key from env · GW-07 streaming · GW-08 logging · GW-09 cost · GW-10 tags
+- **Auth and access:** AU-01 sign up/login (first login creates org, user is owner) · TM-01 teams + budgets · KY-01 keys (show once, list prefix only, revoke) · RB-01 team_lead sees only their team
+- **Dashboard:** DB-01 KPIs, spend over time, by team, top users, by model · DB-02 paginated request log
+- **Payments:** PY-01 Free (1 team, 10k req/month) vs Pro via Razorpay webhook
+- **Demo data:** SD-01 seed script
+
+## Non-negotiable rules
+
+- **Never** commit secrets. Provider keys live only in `.env.local` / Vercel env. Never log or return them.
+- Gateway keys are shown once at creation and stored only as a sha256 hash.
+- Every dashboard query filters by the logged-in user's `org_id` on the server, never from URL params.
+- Verify the Razorpay webhook signature before changing any plan.
+- Validate request bodies with Zod.
+
+## How I want you to work with me
+
+1. **One small vertical slice at a time.** Each task should fit in about 1 hour and end with something I can run or click. Never build the whole project in one go.
+2. **Before writing code**, tell me in 3–5 lines what you'll change and which files. Then do it.
+3. **After each task**, tell me how to verify it (exact command or URL), and suggest a commit message like `feat(GW-02): hash and resolve gateway keys`.
+4. **Then stop and wait for me.** Don't start the next task until I say so.
+5. **I'm learning this stack.** Briefly explain any Next.js / Drizzle / Redis concept the first time it appears, in plain words. Compare to .NET when it helps (e.g. "a server action is like a controller action the form calls directly").
+6. **Keep it simple.** No abstractions, patterns or libraries "for later". If something is out of v1 scope, say so and skip it.
+7. **If you're unsure about a library's current API**, check the installed version or docs instead of guessing.
+8. **If I'm stuck on an error**, explain the cause first, then the fix.
+9. **Write tests alongside features** once the core works: unit tests for cost/limits/auth logic, Playwright for journeys.
+
+## Build order
+
+- **Week 1 — the counter works**
+  1. `create-next-app`, push, deploy to Vercel
+  2. Gateway route forwards to Groq (no auth yet)
+  3. Neon + `request_logs`, one row per request
+  4. Drizzle schema + migration
+  5. `/logs` page with a shadcn table
+  6. `models` table + cost calculation
+- **Week 2 — who is calling**
+  1. Auth
+  2. Teams + budgets
+  3. Key generation (hashed)
+  4. Gateway key check (401)
+  5. Logs carry org/team/key
+  6. Seed script
+- **Week 3 — CTO view and guard rails**
+  1. KPI cards + spend chart
+  2. Team / user / model breakdowns
+  3. Redis rate limit (429)
+  4. Redis budget (402)
+  5. `team_lead` role
+  6. Streaming
+- **Week 4 — money, tests, launch**
+  1. Razorpay checkout + webhook
+  2. Playwright journeys + GitHub Actions
+  3. README with architecture diagram
+
+## Definition of done for v1
+
+A stranger can open the live URL, sign up, create a team and key, send a request with the OpenAI SDK, and see it on the dashboard within a minute. An over-budget team gets a 402. Playwright passes in CI.
+
+## First task
+
+Week 1, task 1 and 2:
+- Set up the Next.js project.
+- Create `app/api/v1/chat/completions/route.ts` that forwards the request body to Groq's OpenAI-compatible endpoint using `GROQ_API_KEY` from env, and returns the response unchanged.
+- Give me a `test.mjs` that calls it with the OpenAI SDK (`baseURL: http://localhost:3000/api/v1`).
+- Start by checking what's already in the folder, then tell me your plan.
