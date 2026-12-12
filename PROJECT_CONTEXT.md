@@ -1,7 +1,7 @@
 ﻿# PROJECT_CONTEXT.md
 
 > **Authoritative project handover document for LLM Gateway v1.**
-> Last updated: 2026-12-12 10:47 +05:30 (Task 5 gateway request logging implemented, tested, and verified in Neon DEV)
+> Last updated: 2026-12-12 (UI theme revision; neutral dark palette replacing the initial warm dark palette)
 > Maintainer rule: update this file after every completed implementation task. Never invent state. Preserve history.
 
 ## Status vocabulary
@@ -23,7 +23,7 @@
 
 **Business objective (BRD):** Give a CTO spend visibility by team/user/model, stop overspending before it happens (402 before provider call), enable two-line SDK adoption, and support a Razorpay-upgrade path (planned). Portfolio objective: live demo, clear architecture, end-to-end quality signal.
 
-**Current reality (verified in repo):** the initial Next.js scaffold and a Groq chat-completion forwarding slice exist. Drizzle ORM/Drizzle Kit is configured with a runtime Neon HTTP client (`src/lib/db/index.ts`). `request_logs` was applied to **Neon DEV** and is now written by the gateway: successful requests, validation rejections, provider errors, and network failures each produce one metadata-only row via `after()` from `next/server`; missing/unavailable DB and insert failures never affect the gateway response. Tokens are captured from upstream `usage`; `cost_inr` is `0` until GW-09 adds the models/price table. A repeatable Node built-in integration suite (`test-logging.mjs`) covers all logging scenarios and passed 10/10 on 2026-12-12. No gateway auth, rate limiting, budget enforcement, Redis, dashboard, payments, streaming, or CI test suite is implemented yet.
+**Current reality (verified in repo):** the initial Next.js scaffold and a Groq chat-completion forwarding slice exist. Drizzle ORM/Drizzle Kit is configured with a runtime Neon HTTP client (`src/lib/db/index.ts`). `request_logs` was applied to **Neon DEV** and is now written by the gateway: successful requests, validation rejections, provider errors, and network failures each produce one metadata-only row via `after()` from `next/server`; missing/unavailable DB and insert failures never affect the gateway response. Tokens are captured from upstream `usage`; `cost_inr` is `0` until GW-09 adds the models/price table. A repeatable Node built-in integration suite (`test-logging.mjs`) covers all logging scenarios and passed 10/10 on 2026-12-12. Task 6 added shadcn/ui and the initial `/logs` page: a server-rendered, newest-first, 50-row paginated metadata table with empty/error states, IST timestamps, and read-only integration coverage (`test-logs.mjs`, 5/5 passing). UI Slice 1 then applied the permanent neutral dark design system (graphite surfaces, neutral text, restrained cool blue accent): centralized `type-*` typography, site header with active navigation, custom brand mark and SVG icon, and a minimal home page; the existing `/logs` presentation was restyled to match. The initially proposed warm palette was replaced at the user's request. The page is not authenticated or org-scoped yet, and universal error/not-found pages plus `/logs` filters are still pending. No gateway auth, rate limiting, budget enforcement, Redis, other dashboard pages, payments, streaming, or CI test suite is implemented yet.
 
 ## 2. Business and product requirements references
 
@@ -52,8 +52,9 @@
 | OpenAI SDK (`openai`) | `^7.72.0` (devDependency) | `package.json`; used by `test.mjs` |
 | Node.js (local machine) | `v26.13.1` | `node -v` on 2026-12-12 |
 | npm (local machine) | `10.8.1` | `npm -v` on 2026-12-12 |
+| shadcn/ui | `shadcn@^4.24.1` (CLI/runtime CSS), `radix-ui@^1.8.4`, `cn@^0.5.2`, `class-variance-authority@^0.7.1`, `lucide-react@^1.90.0`, `tw-animate-css@^1.4.0` | `package.json`, `components.json`, `src/components/ui/*`; installed after explicit user approval on 2026-12-12 |
 
-### Configured in this task (framework only)
+### Configured during project setup (framework only)
 
 - Drizzle ORM (`drizzle-orm@^0.45.4`) + Drizzle Kit (`drizzle-kit@^0.31.11`) installed.
 - `drizzle.config.ts` configured (PostgreSQL dialect, `./src/lib/db/schema.ts`, output `./drizzle`, `DATABASE_URL` from env).
@@ -61,7 +62,7 @@
 
 ### Planned by docs but NOT installed/implemented
 
-Upstash Redis + `@upstash/ratelimit`, Zod, Vitest, Playwright, GitHub Actions CI, Auth.js/Clerk, Razorpay, shadcn/ui/Recharts (dashboard), Gemini provider integration. No app DB runtime module. `request_logs` is applied in DEV only; QA/UAT/PROD have not been migrated.
+Upstash Redis + `@upstash/ratelimit`, Zod, Vitest, Playwright, GitHub Actions CI, Auth.js/Clerk, Razorpay, Recharts (dashboard charts), Gemini provider integration. shadcn/ui is now installed (Task 6); Recharts itself is not. `request_logs` is applied in DEV only; QA/UAT/PROD have not been migrated.
 
 ## 4. Current architecture and folder structure
 
@@ -73,12 +74,15 @@ PROJECT_CONTEXT.md (this file)
 README.md
 package.json
 package-lock.json
+components.json               # shadcn/ui configuration (radix-nova preset)
 next.config.ts
 tsconfig.json
 eslint.config.mjs
 next-env.d.ts
 .env.example                  # placeholders only; not tracked
 .env.local                    # exists locally; ignored/untracked (contents not inspected)
+drizzle.config.ts
+drizzle/                      # reviewed migrations (0000_request_logs)
 docs/
   CLAUDE.md
   brd.md
@@ -88,23 +92,39 @@ scripts/
   verify-db.mjs               # DEV DB connectivity check (SELECT 1)
 src/
   app/
-    favicon.ico
+    icon.svg                  # handcrafted SVG favicon (replaces favicon.ico)
     globals.css
     layout.tsx
-    page.tsx                  # default create-next-app page (unmodified starter)
+    page.tsx                  # minimal branded landing page
+    logs/
+      page.tsx                # /logs shell, metadata, Suspense fallback
+      logs-content.tsx        # awaits searchParams, queries DB, empty/error/pagination states
+      request-logs-table.tsx  # presentational shadcn table + IST formatting + status badges
     api/
       v1/
         chat/
           completions/
             route.ts          # POST forwarding handler + after() logging
+  components/
+    brand-mark.tsx            # handcrafted inline SVG brand mark
+    site-header.tsx           # sticky header: brand link + primary navigation
+    nav-links.tsx             # client nav with usePathname + aria-current
+    ui/
+      badge.tsx               # shadcn Badge primitive (type-meta base)
+      button.tsx              # shadcn Button primitive (type-control base)
+      skeleton.tsx            # shadcn Skeleton primitive
+      table.tsx               # shadcn Table primitive (type-table bases, container props)
   lib/
+    utils.ts                  # shadcn cn helper re-export
     db/
       index.ts                # lazy Drizzle/Neon HTTP client (DATABASE_URL)
       schema.ts               # request_logs Drizzle table + indexes
+      request-logs.ts         # paginated read query + page validation
     gateway/
       log.ts                  # metadata-only request_logs writer (never throws)
 test.mjs                      # manual local smoke script (OpenAI SDK)
 test-logging.mjs              # repeatable Node built-in logging integration suite
+test-logs.mjs                 # repeatable Node built-in /logs read-only integration suite
 ```
 
 ### Architecture (current implemented slice)
@@ -115,9 +135,11 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 - **Error handling implemented:** invalid JSON / invalid basic shape => 400 OpenAI-style error; missing `GROQ_API_KEY` => 500 OpenAI-style error; fetch/network failure => 502 OpenAI-style error. Every rejected/failed request is also logged with zero tokens and cost.
 - **Request logging (GW-08/GW-10, DEV):** `src/lib/gateway/log.ts` writes metadata only (`model`, `provider`, `prompt_tokens`, `completion_tokens`, `cost_inr`, `latency_ms`, `status`, `user_tag`, `feature_tag`). `org_id`, `team_id`, `key_id`, `created_by`, `updated_by` stay `NULL` until auth exists. `cost_inr` is always `0.000000` until GW-09. `after()` is best-effort and `logRequest()` catches all errors, so logging never blocks or fails the response. The optional `GROQ_CHAT_COMPLETIONS_URL` env var exists only as a test override; default behavior is unchanged.
 - **Runtime DB client:** `src/lib/db/index.ts` lazily creates a Drizzle client with `drizzle-orm/neon-http` and `@neondatabase/serverless`. A missing/blank `DATABASE_URL` skips logging instead of failing the request.
+- **Request log page (DB-02 initial slice):** `src/app/logs/page.tsx` renders a static shell and wraps `LogsContent` in `<Suspense>`. `LogsContent` awaits the Next.js 16 `searchParams` promise, validates `page`, calls `getRequestLogsPage()` in `src/lib/db/request-logs.ts`, and renders the shadcn table, empty state, error state, or pagination. The query selects only `id`, `model`, `status`, `prompt_tokens`, `completion_tokens`, `latency_ms`, and `created_at`; orders by `id DESC`; fetches at most 51 rows (`50 + 1`) to compute `hasNextPage`; and uses offset pagination. Timestamps are formatted as `en-IN` / `Asia/Kolkata` (IST).
+- **UI tooling:** shadcn/ui v4 is installed with the `radix-ui` base and `nova` preset (`components.json`). Tailwind CSS 4 theme tokens live in `src/app/globals.css`, including the neutral dark palette (graphite surfaces, cool blue accent) and semantic `type-*` utilities; `src/app/layout.tsx` always applies the `dark` class. UI Slice 1 adds a sticky `SiteHeader`, `NavLinks` (`/` + `/logs`), a handcrafted `BrandMark`, an `icon.svg`, and a minimal home page. Only the primitives needed so far are installed: `button`, `table`, `badge`, `skeleton`.
 - **DB connectivity verification (DEV-only):** `scripts/verify-db.mjs` loads `DATABASE_URL` from environment, creates a Neon SQL client (`@neondatabase/serverless`), executes `SELECT 1 AS ok`, and exits non-zero on missing config/unexpected result/error. It prints safe messages only (no connection string/credentials).
 - **Migration/schema:** `drizzle.config.ts` uses PostgreSQL dialect, schema `./src/lib/db/schema.ts`, output `./drizzle`, and `dbCredentials.url = process.env.DATABASE_URL ?? ""` (no hardcoded credentials). `request_logs` has 17 columns, 2 secondary indexes, 0 FKs, and is applied in DEV. Governance/docs: `Migration.txt`, `Migrations History/README.md`.
-- **Not implemented:** gateway key auth, rate limit, budget check, model registry lookup/routing, real cost calculation, streaming, dashboard, Redis, auth, payments, CI/Playwright/Vitest suites.
+- **Not implemented:** gateway key auth, rate limit, budget check, model registry lookup/routing, real cost calculation, streaming, remaining dashboard pages/KPI charts/filters, Redis, auth, payments, CI/Playwright/Vitest suites.
 
 ### Important structure note (doc/code mismatch)
 
@@ -140,6 +162,10 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 | GW-08 gateway request logging (success, rejections, failures) | Implemented, Tested, Verified in DEV | `src/app/api/v1/chat/completions/route.ts` schedules one `after()` insert per request; `src/lib/gateway/log.ts` writes metadata only and never throws; `src/lib/db/index.ts` lazily creates the Drizzle/Neon client. `npm run test:logging` passed 10/10: live Groq success, invalid JSON, invalid body, missing usage, provider 503, network failure, tags, privacy, missing DB, and insert failure. Read-only SQL confirmed the expected 8 rows; missing-DB and insert-failure cases wrote 0 rows. |
 | GW-10 `x-gw-user` / `x-gw-feature` tags | Implemented, Tested, Verified | Route normalizes both headers and stores them as `user_tag` / `feature_tag`. The tags test confirmed exact stored values; missing headers remain `NULL`. |
 | Repeatable logging integration test (`test-logging.mjs`) | Implemented, Tested, Verified | Uses Node's built-in `node:test` runner, spawns isolated `next dev` servers, a local stub provider, and read-only Neon queries. Documented command: `npm run test:logging`. No testing dependency added. |
+| shadcn/ui installed and themed (Task 6) | Implemented, Verified | User approved shadcn/ui and IST timestamps. `npx shadcn@latest init -t next -b radix -p nova` created `components.json`, `src/lib/utils.ts`, `src/components/ui/button.tsx`, and Tailwind 4 theme tokens. `table`, `badge`, and `skeleton` primitives added. `npm run lint` and `npm run build` passed. |
+| DB-02 initial `/logs` request-log page | Implemented, Tested, Verified against Neon DEV | Server-only Drizzle query `src/lib/db/request-logs.ts` selects displayed metadata only, orders by `id DESC`, pages at 50 rows, and fetches 51 to detect a next page. `src/app/logs/*` renders a static shell + Suspense, an accessible shadcn table, IST timestamps, numeric alignment, status badges (number always visible), pagination, and generic empty/error states. Missing DB and query failures render a generic error without leaking configuration. `npm run test:logs` passed 5/5. |
+| Repeatable `/logs` integration test (`test-logs.mjs`) | Implemented, Tested, Verified | Node built-in `node:test`; starts isolated `next dev` servers sequentially (normal, missing DB, wrong-password DB), performs read-only page fetches, asserts the shell/table or empty state, checks pagination/invalid-page fallback, and asserts no connection string, host, password, or key names appear in the HTML. Documented command: `npm run test:logs`. No dependency added. |
+| UI Slice 1: neutral dark design system, typography, navigation, brand/favicon, home page | Implemented, Verified | `src/app/globals.css` now defines the neutral dark graphite palette with a restrained cool blue accent (dark is the only active theme), success/warning/danger tokens, and the approved semantic `type-*` utilities. `src/app/layout.tsx` sets the `LLM Gateway` metadata/template, dark `viewport`, skip link and sticky `SiteHeader`. `src/components/{brand-mark,site-header,nav-links}.tsx` provide the handcrafted mark and responsive `/` + `/logs` navigation with `aria-current`. `src/app/icon.svg` replaces `favicon.ico`; `src/app/page.tsx` is a minimal branded landing page; `/logs` presentation and shadcn `button`/`badge`/`table` bases use the type scale and semantic status colours. `npm run lint`, `npm run build`, and `npm run test:logs` (5/5 in an isolated copy) passed; computed-style checks confirmed the type scale, active nav, SVG icon metadata, and no horizontal page overflow at 1440px, 390px or 320px. |
 
 ## 6. Features implemented but not yet verified
 
@@ -149,7 +175,7 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 
 ## 7. Features currently in progress
 
-- None. (Last completed task: Task 5 gateway request logging; docs updated in this same task.)
+- None. (Last completed task: UI Slice 1 neutral dark design system, navigation, favicon and minimal home page; the palette was revised from the initial warm proposal to neutral dark with a cool blue accent at user request. Awaiting user review and commit approval.)
 
 ## 8. Features not yet implemented
 
@@ -164,7 +190,7 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 
 ### Auth/access/dashboard/payments/data
 - **AU-01/TM-01/KY-01/RB-01** auth, teams/budgets, key management, role access. **Pending.**
-- **DB-01/DB-02** dashboard KPIs/charts/log table. **Pending.**
+- **DB-01/DB-02** dashboard KPIs/charts/log table. **DB-02 initial `/logs` page implemented**; team/model/status filters, authenticated org scoping, and DB-01 KPIs/charts remain pending.
 - **PY-01** Razorpay plans/webhook. **Pending.**
 - **SD-01** seed script. **Pending.**
 
@@ -174,7 +200,7 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 - `request_logs` table + DB request logging. **Implemented, tested, and verified in DEV.**
 - Upstash Redis. **Pending.**
 - Vitest/Playwright/GitHub Actions. **Pending** (a Node built-in integration suite exists; it is not yet wired into CI).
-- `/logs` page and all dashboard pages. **Pending.**
+- `/logs` page and all dashboard pages. **`/logs` implemented; remaining dashboard pages pending.**
 
 ## 9. Chronological implementation history
 
@@ -191,6 +217,12 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 | 2026-12-12 | Phase 2: user approved `request_logs` design; schema + first migration re-verified. | Verified (schema, generated SQL, metadata, read-only DB state), Not applied | Confirmed 17 columns, `bigint` identity PK, all non-PK columns nullable, approved defaults, exactly 2 indexes, 0 FKs, no `error_code`. `drizzle-kit generate` reported no schema changes; `drizzle-kit check` passed; lint/build passed; read-only DB check still shows no `request_logs` table and no applied migrations. Awaiting explicit approval to apply `0000_request_logs` to DEV. |
 | 2026-12-12 10:16 +05:30 | Phase 3: applied `0000_request_logs` to Neon DEV and verified. | Implemented, Tested, Applied to DEV, Verified | Pre-flight identified the Neon target (project/branch/endpoint) and the user confirmed it as DEV; no credentials printed. Ran `npm run db:migrate` (Drizzle Kit, no `push`, no manual DDL) — migrations applied successfully. Read-only catalog verification confirmed: only `request_logs` in `public`; 17 columns with approved types; all non-PK columns nullable; `id` is `bigint` PK `GENERATED ALWAYS AS IDENTITY`; defaults `0`, `0`, `'0'::numeric`, `now()`, `now()`; exactly 2 secondary indexes with `created_at DESC NULLS LAST`; 0 FKs; `drizzle.__drizzle_migrations` has 1 applied row (`created_at=1797049855129`, matching the journal). All checks true. |
 | 2026-12-12 10:47 +05:30 | Task 5: gateway request logging (GW-08/GW-10) implemented and verified. | Implemented, Tested, Verified in DEV | Added lazy Drizzle/Neon client (`src/lib/db/index.ts`) and metadata-only `logRequest()` (`src/lib/gateway/log.ts`); instrumented the route to schedule exactly one `after()` insert per request for success and failure paths, preserving the OpenAI-compatible passthrough. Token usage is parsed from upstream JSON; missing usage defaults to 0; `cost_inr` is `0` (GW-09 deferred). Added `test-logging.mjs` + `test:logging` script using Node's built-in test runner. `npm run lint` and `npm run build` passed; `npm run test:logging` passed 10/10. Read-only SQL: 8 expected rows, 17 columns, no content columns; missing-DB and insert-failure cases wrote 0 rows; gateway responses unaffected. No schema change/migration; no dependencies added; no commit/push. |
+| 2026-12-12 (after Task 5 verification) | Task 5 logging work committed locally. | Committed (local only) | Commit `672a91d` (`feat(GW-08): log gateway requests to request_logs after response`). Not pushed. |
+| 2026-12-12 11:23 +05:30 | Permanent UI/visual design rules added. | Implemented (documentation), Verified | Added the approved restrained UI rules to `AGENTS.md`, `docs/CLAUDE.md`, and this file. No application code changed. |
+| 2026-12-12 12:00 +05:30 | Task 6: shadcn/ui installed and initial `/logs` request-log page implemented. | Implemented, Tested, Verified against Neon DEV; uncommitted | User approved shadcn/ui and IST timestamps. Installed shadcn/ui v4 (`radix` base, `nova` preset) and `button`/`table`/`badge`/`skeleton`; fixed the shadcn font-token mapping and added optional table-container props for keyboard scrolling. Added `src/lib/db/request-logs.ts` (50-row offset pagination, `id DESC`, 51-row next-page probe, displayed columns only) and `src/app/logs/{page,logs-content,request-logs-table}.tsx` (static shell + Suspense, IST formatting, accessible table, empty/error/pagination states). Added read-only `test-logs.mjs` + `test:logs`. `npm run lint`, `npm run build` (route `/logs` partial prerender), and `npm run test:logs` (5/5) passed. A production `next start` fetch showed real DEV rows with IST timestamps and status badges. No schema/migration/gateway changes; no commit/push. |
+| 2026-12-12 12:17 +05:30 | Permanent warm dark visual direction and typography system documented (UI enhancement Phase 1). | Implemented (documentation), Verified | Expanded the permanent UI rules in `AGENTS.md`, `docs/CLAUDE.md` and this file: warm dark direction, charcoal surfaces, restrained accent, typography system (Geist Sans/Mono, `type-*` scale, tabular numerals, sentence case), accessibility and shadcn component policy. No application code, schema, dependency, commit or push changes. Implementation proposal awaits user approval. (The warm direction was superseded the same day; see the neutral dark theme revision entry below.) |
+| 2026-12-12 (UI Slice 1 verification) | UI Slice 1: warm dark theme, typography system, header/navigation, brand mark, SVG favicon and minimal home page implemented. | Implemented, Verified; uncommitted | Replaced the neutral shadcn light palette with an initial warm dark theme in `src/app/globals.css` (dark only, semantic success/warning/danger tokens) and added the centralized `type-*` utilities. Added `src/components/brand-mark.tsx`, `site-header.tsx`, `nav-links.tsx`; updated `src/app/layout.tsx` (metadata template, dark viewport/theme colour, skip link, sticky header); added `src/app/icon.svg` and removed `src/app/favicon.ico`; replaced the create-next-app home page with a minimal branded landing; aligned the `/logs` shell, table, empty/error/pagination states and shadcn `button`/`badge`/`table` bases with the type scale and semantic status colours. `npm run lint` and `npm run build` passed; `npm run test:logs` passed 5/5 in an isolated copy (the running local `next dev` holds the project dev lock). Headless-Chrome computed-style checks confirmed 28/36 600 `-0.02em` page titles, correct active nav, `/icon.svg` metadata, `theme-color`, and no page overflow at 1440×1000 and 390×844. No DB/schema/migration/gateway changes, no new dependencies and no commit/push. (The warm palette was replaced by the neutral dark revision immediately below.) |
+| 2026-12-12 (UI theme revision) | Replaced the warm dark palette with the requested neutral dark theme and a restrained cool blue accent. | Implemented, Verified; uncommitted | User explicitly rejected the warm charcoal/amber direction and chose a neutral dark theme with a cool blue accent. Updated `src/app/globals.css` (neutral graphite surfaces, neutral text, blue primary/ring/navigation accent, semantic status colours retained), `src/app/layout.tsx` (`theme-color` `#0F0F0F`), and `src/app/icon.svg` (neutral background, light bracket mark, blue centre bar). Updated the permanent UI direction in `AGENTS.md`, `docs/CLAUDE.md` and this file so future work must not reintroduce the warm palette. Re-ran lint/build and the `/logs` suite; computed colours and responsive checks confirmed the neutral surfaces, blue primary, active nav and no page overflow. No DB/schema/migration/gateway changes, no new dependencies and no commit/push. |
 
 ## 10. Bugs encountered, root causes and fixes
 
@@ -221,6 +253,31 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 | Store `cost_inr = 0` in Task 5 (2026-12-12) | No `models`/price table exists and the user chose Option A; inventing prices would violate the requirements. GW-09 will replace the placeholder. | `src/lib/gateway/log.ts` |
 | Log metadata only; keep `org_id`/`team_id`/`key_id` NULL until auth (2026-12-12) | No key resolution exists yet; inventing customer identifiers would corrupt tenant data. Prompt/response/headers/secrets/IPs are never stored. | Route + `log.ts` |
 | Node built-in `node:test` for the repeatable integration suite (2026-12-12) | Avoids adding a testing dependency, matches the user's preference, and still exercises the real route, `after()`, Neon DEV, and failure paths. | `test-logging.mjs`, `package.json` |
+| Adopt permanent restrained UI/visual design rules (2026-12-12) | The user explicitly rejected generic AI-generated dashboard styling. All future UI work must follow the permanent rules below unless the user changes them. | `AGENTS.md`, `docs/CLAUDE.md`, this section |
+| Install shadcn/ui for dashboard work (2026-12-12) | The user explicitly approved shadcn/ui after the Task 6 plan. Installed the current v4 CLI with the `radix` base and `nova` preset; only the `/logs` primitives are installed so far. This supersedes the earlier "not installed" state. | `components.json`, `package.json`, `src/components/ui/*`, user approval |
+| Keep `/logs` server-rendered with Suspense and partial prerendering (2026-12-12) | Next.js 16 Cache Components requires uncached data/request APIs inside a Suspense boundary. Passing the `searchParams` promise into `LogsContent` keeps the page shell prerenderable while fresh logs stream at request time, and the Drizzle client/SQL never reach the browser. | `src/app/logs/page.tsx`, `src/app/logs/logs-content.tsx`, `npm run build` (`/logs` = partial prerender) |
+| Paginate request logs with fixed 50-row offset pages (2026-12-12) | PRD DB-02 requires 50 rows per page, newest first. Fetching 51 rows detects `hasNextPage` without `COUNT(*)`, avoids loading the table, and uses the `id` primary-key index with no new index/migration. Offset pagination is acceptable for the initial slice; keyset pagination can replace it if log volume makes offsets expensive. | `src/lib/db/request-logs.ts`, `src/app/logs/logs-content.tsx` |
+| Display timestamps in IST with an explicit locale/time zone (2026-12-12) | The user chose IST. Formatting with `en-IN` + `Asia/Kolkata` (and an explicit ` IST` suffix) keeps server-rendered timestamps deterministic and readable. | `src/app/logs/request-logs-table.tsx` |
+| Do not invent auth/org scoping for `/logs` (2026-12-12) | Auth and key resolution do not exist yet, so `org_id`/`team_id` are NULL. The query and UI deliberately show global request metadata and do not accept an `org_id` URL parameter. The route must not be exposed publicly until auth/access control is implemented. | `src/lib/db/request-logs.ts`, section 16 limitations |
+| Use IST and a native shadcn table, not a client data grid (2026-12-12) | A server-rendered semantic table is enough for a read-only log page, keeps the client bundle small, and follows the restrained UI rules. No sorting/filtering library or oversized dashboard chrome was added. | `src/app/logs/request-logs-table.tsx` |
+| Ship the neutral dark theme as dark-only for UI Slice 1 (2026-12-12; revised same day) | The user explicitly rejected the initial warm charcoal/amber direction and chose neutral dark with a cool blue accent. Shipping dark-only avoids an unapproved theme toggle and keeps the slice small; `color-scheme: dark` and the dark `viewport` prevent a light flash. A light variant can be added later if the user requests it. | `src/app/layout.tsx`, `src/app/globals.css`, user instruction |
+| Keep navigation and the favicon handcrafted, not generated (2026-12-12) | Only existing routes are linked (`/`, `/logs`); `NavLinks` is a small client component using `usePathname` solely for `aria-current`. The `BrandMark` and `src/app/icon.svg` share the same bracket-and-bar geometry so the browser tab and header stay consistent, with no image dependency. | `src/components/*`, `src/app/icon.svg` |
+
+### UI and visual design conventions (permanent, 2026-12-12; direction expanded 2026-12-12)
+
+- Apply these rules to all future UI work unless the user explicitly changes them.
+- **Visual direction:** minimalistic, neutral dark, slick and professional — visually appealing without being overdesigned.
+- Primary appearance is a neutral dark theme built on carefully chosen graphite/near-black surfaces, neutral typography and a restrained cool blue accent. A light variant may exist, but dark is the default. Do not use the former warm charcoal/amber direction.
+- Do not use decorative gradients or gradient backgrounds. Absolutely avoid generic AI-generated dashboard aesthetics.
+- Do not use excessive glow, glassmorphism, oversized cards, unnecessary shadows, unnecessary animations or decorative visual elements.
+- Maintain strong typography, spacing, alignment and hierarchy; use subtle borders and restrained surface contrast.
+- Accent colours are purposeful only (primary actions, active navigation, focus rings, status), never decoration.
+- Prioritise accessibility, readability, responsiveness and usability. Data tables are clean, structured and scannable.
+- Apply the system consistently to every page, navigation element, form, table, dialog, notification and error state.
+- Reuse installed shadcn/ui primitives. Ask before installing new shadcn components, adding UI libraries/dependencies, or hand-building components shadcn can provide.
+- **Typography:** Geist Sans (primary) and Geist Mono (numerals/identifiers) are already configured via `next/font/google`; the type system is centralised as semantic `type-*` utilities in `src/app/globals.css`. Weights 400/500/600; sentence case; no arbitrary sizes; `tabular-nums` for IDs/tokens/costs/latency/timestamps; no display sizes above 30px.
+- **Type scale:** page title `type-page` 28/36 600 -0.02em; section `type-section` 20/28 600 -0.015em; subheading `type-subheading` 16/24 500 -0.01em; body `type-body` 14/24 400; secondary `type-secondary` 13/20 400; label `type-label` 13/18 500; control `type-control` 13/16 500; table head `type-table-head` 12/16 600 +0.01em; table data `type-table` 13/20 400; meta `type-meta` 12/16 500 +0.01em.
+- **Implementation status (2026-12-12, UI Slice 1):** the neutral dark palette with cool blue accent, centralized `type-*` utilities, responsive header/navigation with active state, handcrafted brand mark/SVG favicon and minimal home page are implemented; the `/logs` presentation now uses the same system. Universal error/not-found pages and `/logs` filters remain proposed for Slices 2–3 and are **not implemented yet**.
 
 ## 12. Files created, modified and deleted
 
@@ -246,13 +303,17 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 - Created: `drizzle/0000_request_logs.sql`, `drizzle/meta/_journal.json`, `drizzle/meta/0000_snapshot.json`.
 - Modified: `AGENTS.md`, `Migration.txt`, `Migrations History/README.md`, `PROJECT_CONTEXT.md`, `docs/CLAUDE.md`, `src/lib/db/schema.ts`.
 
-### Working tree (uncommitted, current)
-
+**Commit `672a91d` (feat(GW-08): log gateway requests to request_logs after response)**
 - Created: `src/lib/db/index.ts`, `src/lib/gateway/log.ts`, `test-logging.mjs`.
 - Modified: `package.json`, `src/app/api/v1/chat/completions/route.ts`, `PROJECT_CONTEXT.md`.
-- Deleted: none.
-- Exists locally but untracked/ignored: `.env.local` (ignored; contains local secret value, not inspected/recorded). `.env.example` remains ignored by `.env*` and is not tracked.
-- No schema file or migration was modified in Task 5.
+
+### Working tree (uncommitted, current)
+
+- Modified: `AGENTS.md`, `docs/CLAUDE.md`, `PROJECT_CONTEXT.md`, `package.json`, `package-lock.json`, `src/app/globals.css`, `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/logs/page.tsx`, `src/app/logs/logs-content.tsx`, `src/app/logs/request-logs-table.tsx`, `src/components/ui/button.tsx`, `src/components/ui/table.tsx`, `src/components/ui/badge.tsx`.
+- Created: `components.json`, `src/lib/utils.ts`, `src/lib/db/request-logs.ts`, `src/components/ui/button.tsx`, `src/components/ui/table.tsx`, `src/components/ui/badge.tsx`, `src/components/ui/skeleton.tsx`, `src/components/brand-mark.tsx`, `src/components/site-header.tsx`, `src/components/nav-links.tsx`, `src/app/logs/page.tsx`, `src/app/logs/logs-content.tsx`, `src/app/logs/request-logs-table.tsx`, `src/app/icon.svg`, `test-logs.mjs`.
+- Deleted: `src/app/favicon.ico` (replaced by `src/app/icon.svg`).
+- Exists locally but untracked/ignored: `.env.local` (ignored; contains local secret values, not inspected/recorded). `.env.example` remains ignored by `.env*` and is not tracked.
+- No schema file or migration was modified in Task 6 or UI Slice 1.
 
 ## 13. Dependencies added, removed or upgraded
 
@@ -262,15 +323,17 @@ test-logging.mjs              # repeatable Node built-in logging integration sui
 | Added (dependency) | `@neondatabase/serverless` | `^1.2.2` | DEV Neon PostgreSQL connectivity verification script (`SELECT 1`) with Neon-aligned driver; approved by user. | `package.json`, `package-lock.json`, `scripts/verify-db.mjs` |
 | Added (dependency) | `drizzle-orm` | `^0.45.4` | Runtime ORM/query layer per approved stack; required for Drizzle schema/migrations framework. | `package.json`, `package-lock.json` |
 | Added (devDependency) | `drizzle-kit` | `^0.31.11` | Migration generation/status/apply CLI tooling (dev-time). | `package.json`, `package-lock.json` |
+| Added (dependency set, user-approved) | `shadcn` | `^4.24.1` | shadcn/ui v4 CLI/runtime CSS entry used by `@import "shadcn/tailwind.css"`. | `package.json`, `components.json`, `src/app/globals.css` |
+| Added (dependency, user-approved) | `radix-ui`, `cn`, `class-variance-authority`, `lucide-react`, `tw-animate-css` | `^1.8.4`, `^0.5.2`, `^0.7.1`, `^1.90.0`, `^1.4.0` | Required by the current shadcn/ui v4 initialization and UI primitives (`button`, `table`, `badge`, `skeleton`). | `package.json`, `components.json`, `src/components/ui/*` |
 
-No other dependency additions/removals/upgrades were made. **Task 5 added no dependencies**: the runtime DB client reuses `drizzle-orm` + `@neondatabase/serverless`, and the test suite uses Node's built-in `node:test`. (npm install emitted peer-dependency warnings from existing eslint ecosystem; npm reported 4 moderate vulnerabilities during drizzle-kit install — not remediated in this task.)
+No other dependency additions/removals/upgrades were made. **Task 5 added no dependencies**: the runtime DB client reuses `drizzle-orm` + `@neondatabase/serverless`, and the test suite uses Node's built-in `node:test`. **Task 6 added the shadcn/ui dependency set after explicit user approval**; the `/logs` test suite uses Node's built-in `node:test`. (npm install emitted peer-dependency warnings from the existing eslint ecosystem; npm reported 4 moderate vulnerabilities during drizzle-kit install — not remediated in these tasks.)
 
 ## 14. Required environment variables (names and purposes only)
 
 | Variable | Purpose | Where used | Required now | Secret? |
 |---|---|---|---|---|
 | `GROQ_API_KEY` | Server-side Groq provider API key used to forward chat completion requests upstream. | `src/app/api/v1/chat/completions/route.ts` (`process.env.GROQ_API_KEY`) | Yes, for gateway forwarding to Groq | Yes |
-| `DATABASE_URL` | PostgreSQL (Neon DEV) connection string used by the runtime Drizzle client to write `request_logs`, by the connectivity script, and by Drizzle Kit migrations. Missing/blank values skip runtime logging safely. | `src/lib/db/index.ts`; `scripts/verify-db.mjs`; `drizzle.config.ts`; `.env.example` placeholder | Yes, for request logging and DEV DB work | Yes |
+| `DATABASE_URL` | PostgreSQL (Neon DEV) connection string used by the runtime Drizzle client to write and read `request_logs`, by the `/logs` page query, by the connectivity script, and by Drizzle Kit migrations. Missing/blank values skip runtime logging and make `/logs` show its generic unavailable state. | `src/lib/db/index.ts`; `src/lib/db/request-logs.ts`; `scripts/verify-db.mjs`; `drizzle.config.ts`; `.env.example` placeholder; `test-logs.mjs` | Yes, for request logging, the `/logs` page, and DEV DB work | Yes |
 | `GROQ_CHAT_COMPLETIONS_URL` | Optional test-only override for the upstream chat-completions URL. Defaults to the real Groq endpoint when unset; used by `test-logging.mjs` to run deterministic stub/network-failure scenarios. | `src/app/api/v1/chat/completions/route.ts` | No (optional) | No |
 | `GATEWAY_API_KEY` | Client-side key value passed to OpenAI SDK in local test script; gateway currently does not validate it. Default fallback in script is a non-secret local placeholder. | `test.mjs` (`process.env.GATEWAY_API_KEY ?? "local-test-key"`) | No (optional local override) | No (test placeholder) |
 
@@ -303,8 +366,16 @@ No other dependency additions/removals/upgrades were made. **Task 5 added no dep
 | 2026-12-12 10:47 +05:30 | `npm run build` (Task 5 logging) | **PASS** | Next.js 16.5.1 (Turbopack) production build succeeded; `ƒ /api/v1/chat/completions` remains dynamic. |
 | 2026-12-12 10:47 +05:30 | `npm run test:logging` (Task 5) | **PASS — 10/10** | `node --env-file=.env.local --test test-logging.mjs`: 10 tests, 4 suites, 10 pass, 0 fail, 0 skipped. Covers live Groq success, invalid JSON, invalid body, missing usage, provider 503, network failure, tags, privacy, missing DB, and insert failure. |
 | 2026-12-12 10:47 +05:30 | Read-only Neon DEV verification of logged rows | **PASS (informational)** | 17 columns; no prompt/response/content/authorization/api_key/ip columns; 8 expected `gw-test-%` rows with `cost_inr = 0`; missing-DB and insert-failure cases wrote 0 rows. No secrets printed. |
+| 2026-12-12 (Task 6 verification) | `npm run lint` (Task 6 `/logs`) | **PASS** | `eslint` exited successfully with no reported errors. |
+| 2026-12-12 (Task 6 verification) | `npm run build` (Task 6 `/logs`) | **PASS** | Next.js 16.5.1 (Turbopack) build succeeded; routes: `/` static, `/_not-found` static, `ƒ /api/v1/chat/completions` dynamic, and `◐ /logs` partial prerender (static shell + dynamic streamed content). |
+| 2026-12-12 (Task 6 verification) | `npm run test:logs` (Task 6) | **PASS — 5/5** | Every run passed except one earlier run where a cold Neon request exceeded the 30s client timeout; a single retry-on-timeout was added to the test. Final run: 5 tests, 3 suites, 5 pass, 0 fail. Covers newest page, page 2 bounded/empty behavior, invalid page fallback, missing DB, wrong-password DB, and secret-leak assertions. |
+| 2026-12-12 (Task 6 verification) | Manual production `next start` fetch of `/logs` | **PASS (informational)** | HTTP 200; real DEV rows rendered; timestamp `2026-12-12T05:34:11.179Z` displayed as `12 Dec 2026, 11:04:11 IST`; status `502` rendered as a red badge with the number visible; tokens/latency right-aligned. No secrets found. |
+| 2026-12-12 (UI Slice 1 verification) | `npm run lint` | **PASS** | `eslint` exited successfully with no reported errors after the theme, layout, home, `/logs` and shadcn base changes. |
+| 2026-12-12 (UI Slice 1 verification) | `npm run build` | **PASS** | Next.js 16.5.1 (Turbopack) build succeeded; routes: `/` static, `/_not-found` static, `ƒ /api/v1/chat/completions` dynamic, `○ /icon.svg` static, and `◐ /logs` partial prerender. |
+| 2026-12-12 (UI Slice 1 verification) | `npm run test:logs` | **PASS — 5/5 (isolated copy)** | A direct run was cancelled because the user's running `next dev` on port 3000 holds Next.js's single dev lock; the suite spawns its own dev servers. Re-ran the same suite in a temporary project copy inside the repo with `node_modules` junctioned: 5 tests, 3 suites, 5 pass, 0 fail. No test or application change was needed. |
+| 2026-12-12 (UI Slice 1 verification; theme revised same day) | Production `next start` fetch + headless-Chrome computed-style checks | **PASS (informational)** | Served `/` and `/logs`: titles `LLM Gateway` and `Request logs \| LLM Gateway`, `theme-color #0F0F0F`, `/icon.svg` 200 `image/svg+xml`, correct `aria-current` per route, page `h1` 28px/36px/600 at `-0.56px`, a neutral near-black body background (`lab(4.44 0 0)` with no warm tint), a blue primary action, and no page-level horizontal overflow at 1440×1000, 390×844 or 320×700. At 320px the header wraps the nav to a second row (89px tall) without overflow. The `/logs` table container scrolls horizontally on mobile (356px viewport vs 860px content at 390px; 286px vs 860px at 320px) instead of overflowing the page. Keyboard focus reveals the skip link. |
 
-**Automated suite available:** `npm run test:logging` (Node built-in `node:test`) runs `test-logging.mjs`. It requires `.env.local` with `DATABASE_URL` and `GROQ_API_KEY`; it spawns isolated `next dev` servers and uses a local stub provider for deterministic failure cases. Last run on 2026-12-12: 10 tests, 10 pass, 0 fail. Vitest/Playwright/CI are still absent.
+**Automated suites available:** `npm run test:logging` (Node built-in `node:test`) runs `test-logging.mjs`; it requires `.env.local` with `DATABASE_URL` and `GROQ_API_KEY`, spawns isolated `next dev` servers, and uses a local stub provider for deterministic failure cases. Last run on 2026-12-12: 10 tests, 10 pass, 0 fail. `npm run test:logs` runs `test-logs.mjs`; it requires `DATABASE_URL` only, starts normal/missing-DB/wrong-password dev servers sequentially, and performs read-only HTTP checks. Last run: 5 tests, 5 pass, 0 fail (isolated copy, because the local `next dev` held the dev lock). Vitest/Playwright/CI are still absent.
 
 ## 16. Known issues and limitations
 
@@ -313,8 +384,16 @@ No other dependency additions/removals/upgrades were made. **Task 5 added no dep
 - No streaming support.
 - Runtime logging uses a lazy Neon HTTP Drizzle client (`src/lib/db/index.ts`). `request_logs` is applied in DEV; QA/UAT/PROD have not been migrated. Logging is best-effort via `after()`, so a log row may be dropped if the process stops immediately after the response, and `cost_inr` is always `0` until GW-09.
 - No Redis integration.
-- No dashboard/UI beyond default Next.js starter page.
-- Only the logging integration suite exists; no unit tests, Playwright E2E, or CI workflow yet.
+- `/logs` exists but is **not authenticated or org-scoped**: it is publicly reachable and shows metadata for every row in `request_logs`, regardless of `org_id`/`team_id` (both are currently NULL). Do not deploy this route publicly until auth/access control is added. The route intentionally does not accept an `org_id` URL parameter.
+- `/logs` shows only model, HTTP status, prompt/completion tokens, latency, and timestamp. It does not yet show cost, provider, tags, or team/user columns, and it has no filters. These depend on GW-09 and auth.
+- `/logs` uses offset pagination (50 rows/page) and orders by `id DESC`. Keyset pagination may be needed at larger volumes; no standalone `created_at` index was added.
+- shadcn/ui is installed. UI Slice 1 provides a neutral dark-only theme with a cool blue accent, header and primary navigation, but there is no sidebar/dashboard shell and no theme toggle. `--background` etc. retain a neutral light definition that is currently unused; the `dark` class and `color-scheme: dark` are always applied.
+- Universal error/not-found pages are not implemented yet: Next.js still renders its defaults for `not-found`, route errors and global errors (UI Slice 2). `/logs` also still has no model/status/date/search filters and no authenticated org scoping (UI Slice 3 / auth work).
+- On narrow screens the `/logs` table relies on horizontal scrolling inside its container (356px visible vs ~860px content at 390px wide). This is intentional for metadata density but may need a responsive column strategy later.
+- `test-logs.mjs` spawns its own `next dev` servers, so it cannot run while another `next dev` holds the project's single dev lock; the Slice 1 verification used an isolated copy. Document this before wiring the suite into CI or running it alongside a dev server.
+- The "next page exists" test branch cannot be exercised with the current DEV dataset (fewer than 51 rows). The test asserts the small-dataset branch and switches to the multi-page branch automatically if the table grows past 50 rows.
+- One earlier `/logs` test run hit a cold-Neon 30s timeout; `test-logs.mjs` now retries once on timeout, but external Neon latency can still make the suite flaky.
+- Only the logging and `/logs` integration suites exist; no unit tests, Playwright E2E, or CI workflow yet.
 - `test.mjs` is a manual script, not a CI test; it depends on local server + real Groq key + network.
 - `.env.local` exists locally (ignored) and now contains a local `DATABASE_URL` entry (presence only observed; value not inspected/recorded). Real key validity for Groq/DB depends on local config.
 - `docs/LLM Gateway v1 — BRD & PRD.pdf` requested by handover instructions is missing; repo has `docs/brd.md` and `docs/prd.md` instead.
@@ -323,9 +402,13 @@ No other dependency additions/removals/upgrades were made. **Task 5 added no dep
 
 ## 17. Exact next recommended development task
 
-**Next task (Week 1, task 5 per `docs/CLAUDE.md`):** Build the `/logs` dashboard page that reads `request_logs` and shows a table of model, provider, tokens, cost, latency, status, user tag, feature tag, and timestamp.
+**Immediate next task (proposed, awaiting review):** review and commit UI Slice 1, then implement **UI Slice 2 — universal error and not-found experience** (`app/error.tsx`, `app/global-error.tsx`, `app/not-found.tsx`) using the neutral dark tokens, cool blue accent and `type-*` scale, with a retry action, a link home, and generic copy that never leaks configuration. Then **UI Slice 3 — `/logs` server-side model/status/date/search filtering with URL state** (native date inputs, shadcn `input`/`label`/`select`, no date-picker dependency). Slices 2 and 3 remain unimplemented.
 
-Before implementing: ask for approval to add shadcn/ui (and the specific table components) because `docs/CLAUDE.md` requires approval before adding libraries; reuse the existing Drizzle client and keep reads server-side. Do not change the gateway response contract or the `request_logs` schema in that task. Alternative Week 1 task 6 (`models` table + GW-09 real cost) can be done first if pricing is available.
+**Next product task after UI enhancement (Week 1, task 6 per `docs/CLAUDE.md`):** build the `models` table and GW-09 real cost calculation (INR), then extend `/logs` (and later dashboard views) to show cost without changing the gateway response contract. The user must provide/approve pricing data and the migration.
+
+**Hard prerequisite before any public deployment:** add authentication/access control and filter `/logs` by the authenticated user's `org_id` on the server (never from URL params). The current `/logs` route is a local/demo slice and must not be exposed publicly.
+
+Later dashboard work: DB-02 team/model/status filters, DB-01 KPI cards/spend charts, then teams/keys pages. Keep the approved restrained UI rules and the existing `src/app` folder layout. Do not change the `request_logs` schema or add indexes without a demonstrated query need and a separate reviewed migration.
 
 ## 18. NEXT AGENT INSTRUCTIONS
 

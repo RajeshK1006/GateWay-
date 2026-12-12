@@ -29,6 +29,50 @@ An OpenAI-compatible LLM gateway with a cost dashboard, a smaller version of Hel
 - Zod for request validation
 - Vitest for unit/integration tests, Playwright for end-to-end, GitHub Actions for CI
 
+## UI and visual design rules (permanent)
+
+Apply these rules to all UI work unless I explicitly change them.
+
+**Visual direction:** minimalistic, neutral dark, slick and professional — visually appealing without being overdesigned.
+
+1. Primary appearance is a neutral dark theme: carefully chosen graphite/near-black surfaces, neutral typography and a restrained cool blue accent. A light variant may exist, but dark is the default. Do not use the former warm charcoal/amber direction.
+2. Do not use decorative gradients or gradient backgrounds.
+3. Absolutely avoid generic AI-generated dashboard aesthetics.
+4. Do not use excessive glow, glassmorphism, oversized cards, or unnecessary shadows or visual effects.
+5. Maintain strong typography, intentional spacing, consistent alignment and clear visual hierarchy.
+6. Use subtle borders and restrained surface contrast; prefer solid, low-contrast surfaces over layered effects.
+7. Use purposeful accent colours only for primary actions, active navigation, focus rings and status. Accent is not decoration.
+8. Prioritise readability, accessibility, responsiveness and usability over decoration.
+9. Data tables should be clean, structured and easy to scan, with sentence-case headers and tabular numerals.
+10. Animations should only be used when they communicate state or improve usability.
+11. Avoid unnecessary decorative elements and oversized dashboard cards.
+12. Apply the design system consistently across every page, navigation element, form, table, dialog, notification and error state.
+13. Reuse installed shadcn/ui primitives where appropriate. Ask before installing a new shadcn component, adding another UI library/dependency, or hand-building a component that shadcn can provide.
+
+### Permanent typography system
+
+- Primary font: **Geist Sans**; numerals and identifiers: **Geist Mono**. Both are already configured through `next/font/google` in `src/app/layout.tsx`; no new font dependency is needed.
+- Centralise the type system in `src/app/globals.css` as semantic `type-*` utilities. Components must not declare arbitrary font sizes, font families, weights or letter spacing.
+- Use only weights 400, 500 and 600. Use negative tracking only on headings; no wide or decorative letter spacing.
+- Use sentence case by default. Avoid uppercase headings, eyebrow text and table headers.
+- Use `tabular-nums` (and Geist Mono where it improves scanning) for IDs, token counts, costs, latency and timestamps.
+- Keep the scale bounded: no display/hero sizes above 30px. Hierarchy comes from weight, colour and spacing as much as size.
+- Secondary text uses `--muted-foreground`; primary text and headings use `--foreground`. Never encode meaning with colour alone.
+- Form controls remain readable on mobile (16px effective text size where browser zoom would otherwise trigger).
+
+| Role | Utility | Size / line height | Weight | Tracking |
+|---|---|---|---|---|
+| Page title | `type-page` | 28px / 36px | 600 | -0.02em |
+| Section heading | `type-section` | 20px / 28px | 600 | -0.015em |
+| Subheading | `type-subheading` | 16px / 24px | 500 | -0.01em |
+| Body | `type-body` | 14px / 24px | 400 | normal |
+| Secondary/muted | `type-secondary` | 13px / 20px | 400 | normal |
+| Label/helper | `type-label` | 13px / 18px | 500 | normal |
+| Button/navigation | `type-control` | 13px / 16px | 500 | normal |
+| Table header | `type-table-head` | 12px / 16px | 600 | 0.01em |
+| Table data | `type-table` | 13px / 20px | 400 | normal |
+| Meta/timestamps/badges | `type-meta` | 12px / 16px | 500 | 0.01em |
+
 ## Folder layout
 
 ```
