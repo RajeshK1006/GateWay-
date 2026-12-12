@@ -9,7 +9,8 @@
     "lint": "eslint",
     "db:generate": "drizzle-kit generate --config=drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config=drizzle.config.ts",
-    "db:status": "drizzle-kit check --config=drizzle.config.ts"
+    "db:status": "drizzle-kit check --config=drizzle.config.ts",
+    "test:logging": "node --env-file=.env.local --test test-logging.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
