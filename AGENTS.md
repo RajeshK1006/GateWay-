@@ -54,7 +54,22 @@ These project-specific instructions apply outside the Next.js-generated sections
 - Never apply migrations to shared or production environments without explicit approval.
 - Use reviewed, version-controlled migration scripts for deployment.
 
-### 5. Security
+### 5. Database schema rules (permanent)
+- Apply these rules whenever creating or altering database tables, in every environment.
+- These rules are permanent and apply to every table, not only `request_logs`.
+- All columns must be nullable by default, except primary keys, which must be NOT NULL.
+- Every table must contain these four audit columns: `created_by`, `created_at`, `updated_by`, `updated_at`.
+- `created_by` and `updated_by` must store the **user ID** (`bigint`, matching `users.id`), never a free-text name, email or other display value. When the `users` table exists, these columns should reference `users.id`; until then they use the same `bigint` type without an FK. Apply this to every table, including `request_logs`.
+- Do not introduce `NOT NULL` constraints on ordinary columns unless I explicitly approve an exception.
+- Primary keys are mandatory. Use the appropriate PostgreSQL primary-key strategy.
+- Avoid creating too many indexes during initial table creation.
+- Do not create secondary indexes automatically just because a column exists or might be queried someday.
+- Add indexes only when actual application queries and demonstrated performance requirements justify them.
+- Foreign keys should only reference tables that exist. Do not invent relationships to future tables.
+- Consider primary-key and foreign-key indexing appropriately, accounting for PostgreSQL's actual indexing behavior.
+- Do not assume PostgreSQL has SQL Server-style permanently maintained clustered indexes. PostgreSQL `CLUSTER` is a one-time physical reorder operation (and not automatically maintained on inserts/updates); treat index choices based on real query patterns.
+
+### 6. Security
 - Never commit secrets or expose credentials.
 - Never log API keys or passwords.
 - Follow the project's API key hashing and authentication requirements.
@@ -63,17 +78,17 @@ These project-specific instructions apply outside the Next.js-generated sections
 - Verify payment webhook signatures.
 - Never perform destructive operations without explicit approval.
 
-### 6. Git
+### 7. Git
 - Do not commit or push without approval.
 - Inspect staged files before committing.
 - Ensure environment files and secrets are excluded.
 
-### 7. Scope
+### 8. Scope
 - Do not implement features beyond the current task.
 - Do not make unrelated changes.
 - Keep solutions simple and avoid premature abstractions.
 
-### 8. Continuous instruction and rule maintenance
+### 9. Continuous instruction and rule maintenance
 1. Whenever I introduce a new project rule, constraint, architectural decision, coding convention, security requirement, workflow preference, or development standard during a conversation, determine whether it should become a permanent project instruction.
 2. Do not assume that a new rule is temporary just because I introduced it in a normal conversation rather than in a documentation file.
 3. When a new permanent rule is introduced:

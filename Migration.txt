@@ -98,6 +98,22 @@ This applies Drizzle migrations from `drizzle/` to the target database. **Never 
 - Never run production migrations from a local development environment without explicit authorization.
 - Keep database credentials out of Git and documentation.
 
+## Database schema rules (permanent)
+
+- Apply these rules whenever creating or altering database tables, in every environment.
+- These rules are permanent and apply to every table, not only `request_logs`.
+- Check these rules during migration planning and review.
+- All columns are nullable by default, except primary keys, which must be NOT NULL.
+- Every table must include audit columns: `created_by`, `created_at`, `updated_by`, `updated_at`.
+- `created_by` and `updated_by` must store the **user ID** (`bigint`, matching `users.id`), never a free-text name, email or other display value. When the `users` table exists, these columns should reference `users.id`; until then they use the same `bigint` type without an FK. Apply this to every table, including `request_logs`.
+- Do not add `NOT NULL` constraints on ordinary columns unless I explicitly approve an exception.
+- Primary keys are mandatory (appropriate PostgreSQL primary-key strategy).
+- Avoid too many indexes during initial table creation; do not add secondary indexes "just in case".
+- Add indexes only when actual application queries and demonstrated performance requirements justify them.
+- Foreign keys may reference only tables that already exist; never invent FKs to future tables.
+- Consider PK/FK indexing based on PostgreSQL's actual indexing behavior (PK/unique create indexes; FK columns do not auto-index).
+- PostgreSQL does not have SQL Server-style permanently maintained clustered indexes. `CLUSTER` is a one-time physical reorder and is not automatically maintained.
+
 ## Failed migration handling
 
 If a migration fails:
@@ -135,6 +151,9 @@ For every promotion:
 
 ## Current status (this task)
 - Migration framework configured (Drizzle ORM + Drizzle Kit + Neon adapter/config/scripts/docs).
-- **No application tables created.**
-- **No application schema migration generated.**
-- **No migrations applied to any database.**
+- `request_logs` schema and `drizzle/0000_request_logs.sql` generated and reviewed.
+- Before first apply, the unapplied `0000_request_logs` migration was corrected so `created_by`/`updated_by` are `bigint` user IDs instead of `text`; the corrected migration was regenerated with fresh Drizzle metadata. No earlier version was ever applied.
+- User approved the `request_logs` design on 2026-12-12; schema and generated SQL re-verified.
+- **`0000_request_logs` applied to Neon DEV on 2026-12-12 10:16 +05:30** via the configured `npm run db:migrate` command (no `push`, no manual DDL).
+- **DEV verification passed:** only `request_logs` in `public`; 17 columns; all non-PK columns nullable; `bigint` identity primary key; approved defaults; exactly 2 secondary indexes; 0 foreign keys; 1 applied row in `drizzle.__drizzle_migrations` (`created_at=1797049855129`, matching the journal).
+- **QA, UAT and PROD have not been migrated.**

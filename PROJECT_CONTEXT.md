@@ -1,7 +1,7 @@
 ﻿# PROJECT_CONTEXT.md
 
 > **Authoritative project handover document for LLM Gateway v1.**
-> Last updated: 2026-12-12 (local workspace inspection; DEV DB connectivity verification added)
+> Last updated: 2026-12-12 10:16 +05:30 (migration `0000_request_logs` applied and verified in Neon DEV)
 > Maintainer rule: update this file after every completed implementation task. Never invent state. Preserve history.
 
 ## Status vocabulary
@@ -23,7 +23,7 @@
 
 **Business objective (BRD):** Give a CTO spend visibility by team/user/model, stop overspending before it happens (402 before provider call), enable two-line SDK adoption, and support a Razorpay-upgrade path (planned). Portfolio objective: live demo, clear architecture, end-to-end quality signal.
 
-**Current reality (verified in repo):** the initial Next.js scaffold and a minimal Groq chat-completion forwarding slice exist. A minimal DEV-only Neon PostgreSQL connectivity verification script (`scripts/verify-db.mjs`, uses `@neondatabase/serverless`, runs `SELECT 1`) exists and passed locally when `DATABASE_URL` was configured. Drizzle ORM/Drizzle Kit migration framework is now configured (Neon HTTP adapter, `drizzle.config.ts`, empty schema placeholder, migration commands, governance docs). No application DB tables/schema migrations have been generated or applied, and no request logging, auth, rate limiting, budget enforcement, Redis, dashboard data, payments, or real automated tests are implemented yet.
+**Current reality (verified in repo):** the initial Next.js scaffold and a minimal Groq chat-completion forwarding slice exist. A minimal DEV-only Neon PostgreSQL connectivity verification script (`scripts/verify-db.mjs`, uses `@neondatabase/serverless`, runs `SELECT 1`) exists and passed locally when `DATABASE_URL` was configured. Drizzle ORM/Drizzle Kit migration framework is configured (Neon HTTP adapter, `drizzle.config.ts`, migration commands, governance docs). A `request_logs` Drizzle schema and generated migration `drizzle/0000_request_logs.sql` were applied to **Neon DEV** on 2026-12-12 and verified: 17 columns, `bigint` identity primary key, all non-PK columns nullable, approved defaults, exactly 2 secondary indexes, 0 FKs; the Drizzle migration journal records the migration. No request logging, auth, rate limiting, budget enforcement, Redis, dashboard data, payments, or real automated tests are implemented yet.
 
 ## 2. Business and product requirements references
 
@@ -61,7 +61,7 @@
 
 ### Planned by docs but NOT installed/implemented
 
-Upstash Redis + `@upstash/ratelimit`, Zod, Vitest, Playwright, GitHub Actions CI, Auth.js/Clerk, Razorpay, shadcn/ui/Recharts (dashboard), Gemini provider integration. No app DB runtime module, no application schema tables, no generated/applied application migrations yet.
+Upstash Redis + `@upstash/ratelimit`, Zod, Vitest, Playwright, GitHub Actions CI, Auth.js/Clerk, Razorpay, shadcn/ui/Recharts (dashboard), Gemini provider integration. No app DB runtime module. `request_logs` is applied in DEV only; QA/UAT/PROD have not been migrated.
 
 ## 4. Current architecture and folder structure
 
@@ -127,6 +127,7 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 | `.env.example` placeholders for required env var names | Implemented, Verified | File contains `GROQ_API_KEY=` and `DATABASE_URL=` only (no values/secrets); not tracked by git (`.gitignore` uses `.env*`). |
 | DEV PostgreSQL connectivity verification script (`scripts/verify-db.mjs`, Neon) | Implemented, Tested, Verified (local) | Uses `@neondatabase/serverless` and `SELECT 1`; `node --env-file=.env.local scripts/verify-db.mjs` passed on 2026-12-12 when local `DATABASE_URL` was configured. No secrets printed. |
 | Drizzle migration framework configured (DEV) | Implemented, Verified (config/commands) | `drizzle-orm` + `drizzle-kit` installed; `drizzle.config.ts` + empty `src/lib/db/schema.ts` + `Migration.txt` + `Migrations History/README.md` created; `db:generate/db:migrate/db:status` scripts added. `npm run db:generate -- --name should_not_create` reported `0 tables` / no schema changes (no migration created). `db:migrate`/`db:status` not executed. |
+| `request_logs` Drizzle schema + migration `0000_request_logs` | Implemented, Generated, Reviewed, Applied to DEV, Verified | `src/lib/db/schema.ts` defines 17 columns + 2 indexes; `drizzle/0000_request_logs.sql` + `drizzle/meta/0000_snapshot.json` + `_journal.json` generated. Audit columns `created_by`/`updated_by` are `bigint` user IDs. Applied to Neon DEV on 2026-12-12 via `npm run db:migrate`; read-only catalog verification confirmed 17 columns with approved types/defaults, all non-PK columns nullable, `bigint` identity PK, exactly 2 secondary indexes, 0 FKs, and 1 applied row in `drizzle.__drizzle_migrations` (`created_at=1797049855129`). |
 
 ## 6. Features implemented but not yet verified
 
@@ -161,8 +162,8 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 
 ### Infrastructure/quality
 - App-integrated Neon Postgres client/module. **Pending.**
-- First application schema migration (`request_logs`). **Pending (next task).**
-- `request_logs` table / DB logging. **Pending.**
+- First application schema migration (`request_logs`). **Applied to DEV and verified.**
+- `request_logs` table exists in DEV; DB request logging. **Table applied; logging implementation pending.**
 - Upstash Redis. **Pending.**
 - Vitest/Playwright/GitHub Actions. **Pending.**
 - `/logs` page and all dashboard pages. **Pending.**
@@ -177,6 +178,10 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 | 2026-12-12 | Created `PROJECT_CONTEXT.md` and updated `AGENTS.md` with permanent maintenance rule. | Implemented, Verified, Committed (local) | Commit `08af190` (`docs: add project context handover`). |
 | 2026-12-12 | DEV DB connectivity verification (Neon) configured. | Implemented, Tested, Verified (local) | Added `@neondatabase/serverless` dependency; added `DATABASE_URL=` placeholder to `.env.example`; created `scripts/verify-db.mjs` (`SELECT 1`). Verification: `node --env-file=.env.local scripts/verify-db.mjs` passed; `npm run lint` passed; `npm run build` passed. No Drizzle/tables/migrations; no app route/UI changes. |
 | 2026-12-12 | Drizzle migration framework configured (DEV). | Implemented, Verified (config/commands), Not applied | Added `drizzle-orm@^0.45.4` and `drizzle-kit@^0.31.11`; created `drizzle.config.ts` (PostgreSQL + Neon/`DATABASE_URL` env), `src/lib/db/schema.ts` (empty placeholder, no tables), `Migration.txt`, `Migrations History/README.md`; added `db:generate/db:migrate/db:status` scripts. Verified `npm run db:generate -- --name should_not_create` => `0 tables` / no schema changes (no migration created). Did **not** run `db:migrate`/`db:status` against DB. Lint/build passed. No app schema migration generated/applied. |
+| 2026-12-12 | Permanent DB schema rules documented. | Implemented (documentation), Pending review | Added permanent DB schema rules to `AGENTS.md`, `docs/CLAUDE.md`, and `Migration.txt`, stating they apply to every table in every environment (not only `request_logs`) and must be checked during migration planning/review; recorded here. No schema/migration/db changes. |
+| 2026-12-12 | Audit user-ID columns corrected before first apply; permanent rule added. | Implemented, Verified (schema + generated SQL + read-only DB check), Not applied | `request_logs` schema/migration existed unapplied in the working tree with `text` audit columns. Changed `created_by`/`updated_by` in `src/lib/db/schema.ts` to `bigint` user IDs, deleted the unapplied untracked `drizzle/` output, and regenerated `0000_request_logs.sql` + metadata. Added the permanent user-ID rule to `AGENTS.md`, `docs/CLAUDE.md`, and `Migration.txt`. Read-only DB check: `public.request_logs` absent, `drizzle.__drizzle_migrations` absent. `npm run lint`, `drizzle-kit check`, and `npm run build` passed. No migration applied. |
+| 2026-12-12 | Phase 2: user approved `request_logs` design; schema + first migration re-verified. | Verified (schema, generated SQL, metadata, read-only DB state), Not applied | Confirmed 17 columns, `bigint` identity PK, all non-PK columns nullable, approved defaults, exactly 2 indexes, 0 FKs, no `error_code`. `drizzle-kit generate` reported no schema changes; `drizzle-kit check` passed; lint/build passed; read-only DB check still shows no `request_logs` table and no applied migrations. Awaiting explicit approval to apply `0000_request_logs` to DEV. |
+| 2026-12-12 10:16 +05:30 | Phase 3: applied `0000_request_logs` to Neon DEV and verified. | Implemented, Tested, Applied to DEV, Verified | Pre-flight identified the Neon target (project/branch/endpoint) and the user confirmed it as DEV; no credentials printed. Ran `npm run db:migrate` (Drizzle Kit, no `push`, no manual DDL) — migrations applied successfully. Read-only catalog verification confirmed: only `request_logs` in `public`; 17 columns with approved types; all non-PK columns nullable; `id` is `bigint` PK `GENERATED ALWAYS AS IDENTITY`; defaults `0`, `0`, `'0'::numeric`, `now()`, `now()`; exactly 2 secondary indexes with `created_at DESC NULLS LAST`; 0 FKs; `drizzle.__drizzle_migrations` has 1 applied row (`created_at=1797049855129`, matching the journal). All checks true. |
 
 ## 10. Bugs encountered, root causes and fixes
 
@@ -189,6 +194,8 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 
 | Decision | Reasoning | Evidence |
 |---|---|---|
+| Permanent DB schema rules adopted (2026-12-12) | User-approved rules apply to every table in every environment, not only `request_logs`: nullable-by-default columns (except PK NOT NULL); mandatory `created_by/created_at/updated_by/updated_at` audit columns on every table; no ordinary-column NOT NULL without explicit approval; mandatory PKs; minimal initial indexes (add only when justified by real queries/perf); FKs only to existing tables; account for Postgres indexing behavior (PK/unique indexed, FK not auto-indexed); Postgres has no SQL Server-style permanently maintained clustered index (`CLUSTER` is one-time/manual reorder). Check these rules during migration planning and review. | `AGENTS.md`, `docs/CLAUDE.md`, `Migration.txt` |
+| `created_by`/`updated_by` store a `bigint` user ID, not text (2026-12-12) | User decision: audit columns must hold the user ID for a standard, joinable/relational design. `bigint` was chosen to match the future `users.id`. A real FK to `users.id` is deferred until the `users` table exists (rule: FKs only to existing tables); until then the columns use the same `bigint` type without an FK. | `AGENTS.md`, `docs/CLAUDE.md`, `Migration.txt`, `src/lib/db/schema.ts`, `drizzle/0000_request_logs.sql` |
 | Use Next.js App Router Route Handler for gateway endpoint | Matches project stack and PRD/CLAUDE design; natural place for `POST /api/v1/chat/completions`. | `src/app/api/v1/chat/completions/route.ts` |
 | Use native `fetch` for upstream Groq call | Simple, no extra dependency; sufficient for forwarding slice. | Route implementation |
 | Passthrough upstream response using `arrayBuffer()` + `new Response()` preserving status/content-type | Meets "return upstream response unchanged" more strictly than JSON re-serialization. | Route implementation |
@@ -214,8 +221,8 @@ test.mjs                      # manual local smoke script (OpenAI SDK)
 
 ### Working tree (uncommitted, current)
 
-- Created: `drizzle.config.ts`, `src/lib/db/schema.ts`, `Migration.txt`, `Migrations History/README.md`.
-- Modified: `package.json`, `package-lock.json`, `PROJECT_CONTEXT.md`.
+- Created: `drizzle.config.ts`, `src/lib/db/schema.ts`, `Migration.txt`, `Migrations History/README.md`, `drizzle/0000_request_logs.sql`, `drizzle/meta/_journal.json`, `drizzle/meta/0000_snapshot.json`.
+- Modified: `package.json`, `package-lock.json`, `PROJECT_CONTEXT.md`, `AGENTS.md`, `docs/CLAUDE.md`, `src/lib/db/schema.ts`, `Migration.txt`, `Migrations History/README.md`.
 - Deleted: none.
 - Exists locally but untracked/ignored: `.env.local` (ignored; contains local secret value, not inspected/recorded). `.env.example` remains ignored by `.env*` and is not tracked.
 
@@ -255,6 +262,14 @@ No other dependency additions/removals/upgrades were made. (npm install emitted 
 | 2026-12-12 (this session) | `npm run build` (after DB connectivity task changes) | **PASS** | Next.js 16.5.1 (Turbopack) build completed successfully; same route set. |
 | Previously reported in conversation (not rerun this session) | `npm run dev` + `node test.mjs` (local E2E against Groq through gateway) | **Reported PASS by user** | Not independently re-verified in this session. Required real local `GROQ_API_KEY` and external Groq availability. |
 | Previously reported in conversation (same slice) | `npm run lint` / `npm run build` after model fix | **Reported PASS** | Reconfirmed by agent on 2026-12-12. |
+| 2026-12-12 (this session) | Read-only DB state check (`to_regclass` for `public.request_logs` and `drizzle.__drizzle_migrations`) | **PASS (informational)** | Output: `request_logs table: absent`; `drizzle migrations table: not found/unreadable` (i.e. no migration applied). No writes, no secrets printed. |
+| 2026-12-12 (this session) | `node --env-file=.env.local ./node_modules/drizzle-kit/bin.cjs generate --config=drizzle.config.ts --name request_logs` | **PASS** | Reported `1 tables`, `request_logs 17 columns 2 indexes 0 fks`, generated `drizzle/0000_request_logs.sql`. |
+| 2026-12-12 (this session) | `node --env-file=.env.local ./node_modules/drizzle-kit/bin.cjs check --config=drizzle.config.ts` | **PASS** | Output: `Everything's fine 🐶🔥`. |
+| 2026-12-12 (this session) | `npm run lint` (after audit-column change) | **PASS** | Exited successfully with no reported errors. |
+| 2026-12-12 (this session) | `npm run build` (after audit-column change) | **PASS** | Next.js 16.5.1 (Turbopack) build completed; same route set (`/`, `/_not-found`, `ƒ /api/v1/chat/completions`). |
+| 2026-12-12 10:14 +05:30 | Phase 3 pre-flight: safe `DATABASE_URL` inspection + Neon read-only catalog settings | **PASS (identified, user-confirmed DEV)** | Printed no credentials. Identified Neon project/branch/endpoint and database `neondb`, `public` tables = 0. Because the URL had no environment label, migration was paused and the user explicitly confirmed the target as DEV. |
+| 2026-12-12 10:16 +05:30 | `npm run db:migrate` against confirmed DEV | **PASS** | `drizzle-kit migrate` applied `0000_request_logs`; output `migrations applied successfully!`. No `push`, no manual DDL. Informational warning only: `@neondatabase/serverless` websocket note. |
+| 2026-12-12 10:16 +05:30 | Read-only post-migration catalog verification | **PASS** | Only `request_logs` in `public`; 17 columns; all non-PK nullable; `bigint` identity PK; approved defaults; exactly 2 secondary indexes; 0 FKs; 1 applied Drizzle migration row with `created_at=1797049855129` matching the journal. All boolean checks true. |
 
 **No automated test suites exist yet** (no Vitest/Playwright config or test files found).
 
@@ -263,7 +278,7 @@ No other dependency additions/removals/upgrades were made. (npm install emitted 
 - No gateway authentication/rate limiting/budget enforcement/logging/costing yet (major PRD requirements pending).
 - Gateway currently accepts any non-empty `model` and forwards it to Groq only (no model registry, no Gemini routing).
 - No streaming support.
-- DB connectivity is only a standalone DEV verification script; no app runtime DB module, no Drizzle schema/migrations, no tables, no request logging.
+- DB connectivity is only a standalone DEV verification script; no app runtime DB module. `request_logs` is applied in DEV, but no request logging is implemented yet. QA/UAT/PROD have not been migrated.
 - No Redis integration.
 - No dashboard/UI beyond default Next.js starter page.
 - No automated tests (unit/integration/e2e/CI).
@@ -275,9 +290,9 @@ No other dependency additions/removals/upgrades were made. (npm install emitted 
 
 ## 17. Exact next recommended development task
 
-**Next task (Week 1, Task 3 per `docs/CLAUDE.md`):** Add Neon Postgres + a `request_logs` table, and write one row per request from the gateway route (minimal logging slice, still no auth/dashboard).
+**Next task (Week 1, Task 3 per `docs/CLAUDE.md`):** Implement the minimal request-logging slice against the now-applied `request_logs` table (write one row per gateway request after the response, still no auth/dashboard).
 
-Before implementing: confirm DB provider/setup choice details (Neon connection string env name), inspect installed Next.js/Drizzle docs for current APIs, and plan the smallest verifiable slice (schema/migration + insert log row after response) without adding unrelated features.
+Before implementing: inspect the installed Next.js/Drizzle docs for current APIs (`after()` from `next/server`, Neon HTTP client usage), keep the insert defensive so a failed log write never fails the user's request, and do not add unrelated tables/columns/indexes.
 
 ## 18. NEXT AGENT INSTRUCTIONS
 

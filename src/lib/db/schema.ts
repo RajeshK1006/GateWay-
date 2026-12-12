@@ -1,8 +1,53 @@
-﻿/**
- * Drizzle ORM schema entrypoint.
+﻿import {
+  bigint,
+  index,
+  integer,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/**
+ * One row per gateway request.
  *
- * This file intentionally defines no application tables yet.
- * Add tables here only when implementing an approved schema task (e.g. request_logs).
- * Each schema change must be captured by a reviewed Drizzle-generated SQL migration.
+ * This table stores metadata only: no prompt/response content, headers, API
+ * keys or provider secrets. All non-primary-key columns are nullable by
+ * project rule; the logging implementation and defaults supply values.
  */
-export {};
+export const requestLogs = pgTable(
+  "request_logs",
+  {
+    id: bigint("id", { mode: "number" })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    orgId: uuid("org_id"),
+    teamId: uuid("team_id"),
+    keyId: uuid("key_id"),
+    model: text("model"),
+    provider: text("provider"),
+    promptTokens: integer("prompt_tokens").default(0),
+    completionTokens: integer("completion_tokens").default(0),
+    costInr: numeric("cost_inr", { precision: 12, scale: 6 }).default("0"),
+    latencyMs: integer("latency_ms"),
+    status: integer("status"),
+    userTag: text("user_tag"),
+    featureTag: text("feature_tag"),
+    createdBy: bigint("created_by", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedBy: bigint("updated_by", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index("request_logs_org_created_at_idx").on(
+      table.orgId,
+      table.createdAt.desc(),
+    ),
+    index("request_logs_org_team_created_at_idx").on(
+      table.orgId,
+      table.teamId,
+      table.createdAt.desc(),
+    ),
+  ],
+);

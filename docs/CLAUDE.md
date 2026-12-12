@@ -69,6 +69,21 @@ Indexes on `request_logs`:
 - `(org_id, created_at desc)`
 - `(org_id, team_id, created_at desc)`
 
+### Permanent database schema rules
+
+- Apply these rules whenever creating or altering database tables, in every environment.
+- These rules are permanent and apply to every table, not only `request_logs`.
+- All columns are nullable by default, except primary keys, which must be NOT NULL.
+- Every table must include audit columns: `created_by`, `created_at`, `updated_by`, `updated_at`.
+- `created_by` and `updated_by` must store the **user ID** (`bigint`, matching `users.id`), never a free-text name, email or other display value. When the `users` table exists, these columns should reference `users.id`; until then they use the same `bigint` type without an FK. Apply this to every table, including `request_logs`.
+- Do not add `NOT NULL` constraints to ordinary columns unless I explicitly approve an exception.
+- Primary keys are mandatory (use the appropriate PostgreSQL primary-key strategy).
+- Avoid too many indexes during initial table creation; do not add secondary indexes "just in case".
+- Add indexes only when actual application queries and demonstrated performance requirements justify them.
+- Foreign keys may reference only tables that already exist; never invent FKs to future tables.
+- Consider PK/FK indexing based on PostgreSQL's actual indexing behavior (Postgres creates indexes for PK/unique constraints; it does **not** auto-create FK indexes).
+- PostgreSQL does not have SQL Server-style permanently maintained clustered indexes. `CLUSTER` is a one-time physical reorder and is not automatically maintained.
+
 ## Gateway contract
 
 - Endpoint: `POST /api/v1/chat/completions`
