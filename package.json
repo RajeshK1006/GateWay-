@@ -11,7 +11,8 @@
     "db:migrate": "drizzle-kit migrate --config=drizzle.config.ts",
     "db:status": "drizzle-kit check --config=drizzle.config.ts",
     "test:logging": "node --env-file=.env.local --test test-logging.mjs",
-    "test:logs": "node --env-file=.env.local --test test-logs.mjs"
+    "test:logs": "node --env-file=.env.local --test test-logs.mjs",
+    "test:errors": "node --test test-errors.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
