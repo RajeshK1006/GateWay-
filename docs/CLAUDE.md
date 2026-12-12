@@ -92,7 +92,7 @@ lib/
   db/schema.ts          # Drizzle tables
   redis.ts
 scripts/seed.ts         # 30 days of fake traffic for demos
-tests/e2e/*.spec.ts     # Playwright
+e2e/*.spec.ts           # Playwright (actual location)
 ```
 
 ## Data model
@@ -169,16 +169,38 @@ Indexes on `request_logs`:
 
 ## Testing conventions
 
-- Use the Node.js built-in `node:test` runner and the existing npm scripts. Do not add Vitest, Jest, Playwright or any new test dependency without approval.
+**Mandatory testing policy** (the agent checklist also appears in `AGENTS.md` section 11):
+
+1. Every new feature or component gets a dedicated test file with meaningful tests for its expected behaviour.
+2. When modifying a component that already has a test file, update that same test file to cover the modified behaviour. Do not create duplicate test files unnecessarily.
+3. If a modified component has no existing test file, create a dedicated test file.
+4. Tests must verify actual behaviour, including success, validation, edge and failure cases where appropriate. Do not merely assert file existence or component rendering.
+5. For UI changes and runtime-affecting features, use Playwright browser automation in addition to manual testing. Playwright must launch the actual application in a browser, exercise the important user workflows and interactions, verify desktop and mobile layouts where relevant, and fail on browser console errors, uncaught JavaScript exceptions/page errors, failed network requests and other runtime errors that may otherwise appear only in DevTools.
+6. Manual browser testing is also mandatory. Playwright does not replace manual verification of visual appearance, responsiveness and usability.
+7. Run the relevant automated tests after every change and the related regression tests where applicable.
+8. Fix implementation-caused test failures and browser runtime errors before declaring the task complete.
+9. Prefer the existing testing framework and Playwright configuration. Do not install new testing dependencies or configure additional tooling without explicit approval.
+10. If Playwright is not installed or configured, stop and report exactly what is missing. Ask for approval before installing dependencies or changing the testing setup.
+11. Never claim tests passed unless they were actually executed.
+12. The final report must include the exact commands executed, test pass/fail/skipped counts, Playwright browser test results, browser console/runtime error findings, manual testing performed, and any remaining failures or limitations.
+13. Update `PROJECT_CONTEXT.md` after completed implementation tasks with verified implementation and testing status.
+
+**Current tooling and file map:**
+
+- Use the Node.js built-in `node:test` runner and the existing npm scripts for the current suites. Do not add Vitest, Jest or any other test framework without approval.
 - Organize tests by feature area and keep one concern per file:
   - `test-logging.mjs` — gateway request logging (GW-08/GW-10).
   - `test-logs.mjs` — `/logs` page shell, table, pagination, invalid page and database-failure states (DB-02).
   - `test-log-filters.mjs` — `/logs` filter URL rules and filter behavior (DB-03).
   - `test-logs-helpers.mjs` — shared server lifecycle, HTTP fetch, read-only DEV database and assertion helpers. Import from it; never duplicate its code into a test file.
-  - `test-errors.mjs` — branded 404 and error-boundary experience.
-- Scripts: `npm run test:logging`, `npm run test:logs` (runs `test-logs.mjs` then `test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:errors`.
-- Next.js allows only one dev server per project directory. Run the Next.js test files sequentially (`--test-concurrency=1`); never start two `next dev` instances in parallel.
-- Tests that touch Neon DEV must be read-only unless the user explicitly approves creating and cleaning up test data.
+  - `test-errors.mjs` - branded 404 and error-boundary experience (existing headless-Chrome/CDP harness; predates the Playwright requirement).
+  - `e2e/smoke.spec.ts` - Playwright smoke journeys: home page and primary navigation, `/logs` filter apply/clear, and the intentional 404 verified by its HTTP status.
+- Playwright config: `playwright.config.ts` runs two Chromium projects (`desktop-chromium` at 1440×1000 and `mobile-chromium` using the Pixel 5 profile) with one worker and no retries. It starts its own `next dev` server on `127.0.0.1:3100` via `webServer` and writes a list report plus an HTML report to `playwright-report/`.
+- Scripts: `npm run test:logging`, `npm run test:logs` (runs `test-logs.mjs` then `test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:errors`, `npm run test:e2e`, `npm run test:e2e:headed`, `npm run test:e2e:ui`, `npm run test:e2e:report`.
+- Next.js allows only one dev server per project directory, and a different port does not bypass that restriction. Run the Next.js test files sequentially (`--test-concurrency=1`); never start two `next dev` instances in parallel. Do not run Playwright while another `next dev` server is running in this repository; `playwright.config.ts` refuses to start in that case.
+- Tests that touch Neon DEV must be read-only unless the user explicitly approves creating and cleaning up test data. The Playwright smoke journeys stay read-only: they never POST to `/api/v1/chat/completions`.
+- Playwright tests share a fixture that fails a test on browser console errors, uncaught page errors, genuine failed network requests and unexpected HTTP 4xx/5xx responses. Normal navigation aborts and browser-shutdown aborts are ignored. A test that expects a 4xx/5xx response (for example the branded 404) must allow it explicitly with `monitor.allowHttp(...)` and verify the response status.
+- **Playwright status (2026-12-12): installed and configured.** `@playwright/test@1.66.0` is a devDependency and Chromium is the only installed browser. The suite is `e2e/smoke.spec.ts`. Do not add other browsers, testing frameworks or CI workflow without explicit approval. The legacy `test-errors.mjs` CDP harness must not be extended; new UI/runtime work uses Playwright.
 
 ## How I want you to work with me
 
@@ -190,7 +212,7 @@ Indexes on `request_logs`:
 6. **Keep it simple.** No abstractions, patterns or libraries "for later". If something is out of v1 scope, say so and skip it.
 7. **If you're unsure about a library's current API**, check the installed version or docs instead of guessing.
 8. **If I'm stuck on an error**, explain the cause first, then the fix.
-9. **Write tests alongside features** once the core works: unit tests for cost/limits/auth logic, Playwright for journeys.
+9. **Write tests alongside features** once the core works: unit tests for cost/limits/auth logic and Playwright for user journeys. Follow the mandatory testing policy above; Playwright is installed and configured and is required for UI/runtime changes.
 
 ## Build order
 
@@ -222,7 +244,7 @@ Indexes on `request_logs`:
 
 ## Definition of done for v1
 
-A stranger can open the live URL, sign up, create a team and key, send a request with the OpenAI SDK, and see it on the dashboard within a minute. An over-budget team gets a 402. Playwright passes in CI.
+A stranger can open the live URL, sign up, create a team and key, send a request with the OpenAI SDK, and see it on the dashboard within a minute. An over-budget team gets a 402. Playwright passes locally (Playwright is installed and configured; CI is not installed yet and requires explicit approval).
 
 ## First task
 

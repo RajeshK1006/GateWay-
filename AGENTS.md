@@ -38,9 +38,7 @@ These project-specific instructions apply outside the Next.js-generated sections
 - Work on one small, verifiable task at a time.
 - Explain the implementation plan and affected files before coding.
 - Explain unfamiliar concepts in simple language.
-- Write relevant tests.
-- Organize automated tests by feature area with one concern per file: page/infrastructure tests in `test-logs.mjs`, `/logs` filter rules and behavior in `test-log-filters.mjs`, and shared helpers in `test-logs-helpers.mjs`. Reuse the helper module; do not duplicate it. Use the existing Node built-in `node:test` runner and npm scripts; do not add another test framework or dependency without approval.
-- Next.js allows only one `next dev` server per project directory. Run the Next.js test files sequentially (`--test-concurrency=1`) and never start two dev servers in parallel.
+- Follow the permanent testing and verification rules in section 11.
 - Run appropriate checks and report actual results.
 - Provide verification instructions and a suggested commit message.
 - Stop and wait for my approval before starting another task.
@@ -154,3 +152,55 @@ These project-specific instructions apply outside the Next.js-generated sections
 9. Do not commit or push documentation changes without my approval.
 
 This policy must itself be treated as a permanent project instruction.
+
+### 11. Testing and verification (permanent)
+
+These rules apply to every future change unless I explicitly change them. They cover both automated and manual verification. Do not skip them because a change looks small.
+
+#### 11.1 Test files and coverage
+
+- Every new feature or component must get a dedicated test file with meaningful tests for its expected behaviour.
+- When modifying a component that already has a test file, update that same test file to cover the modified behaviour. Do not create a duplicate test file unnecessarily.
+- When modifying a component that has no test file, create a dedicated test file.
+- Tests must verify actual behaviour, including success, validation, edge and failure cases where appropriate. Do not merely assert file existence or component rendering.
+- Organize automated tests by feature area with one concern per file, and reuse the shared helpers documented in the Testing conventions section of `docs/CLAUDE.md`. Do not duplicate test infrastructure.
+
+#### 11.2 Browser and runtime verification
+
+- For UI changes and any change that can affect runtime behaviour, use Playwright browser automation in addition to manual testing.
+- Playwright must launch the actual application in a browser and exercise the important user workflows and interactions.
+- Verify desktop and mobile layouts where relevant.
+- Treat browser console errors, uncaught JavaScript exceptions/page errors and failed network requests as test failures.
+- Detect runtime errors that would otherwise be visible only in browser DevTools.
+- Manual browser testing is also mandatory. Playwright does not replace manual verification of visual appearance, responsiveness and usability.
+
+#### 11.3 Execution and completion
+
+- Run the relevant automated tests after every change and the related regression tests where applicable.
+- Fix implementation-caused test failures and browser runtime errors before declaring the task complete.
+- Prefer the existing testing framework and Playwright configuration. Do not install new testing dependencies or configure additional tooling without my explicit approval.
+- If Playwright is not installed or configured, stop and report exactly what is missing. Ask for approval before installing dependencies or changing the testing setup.
+- Never claim tests passed unless they were actually executed.
+
+#### 11.4 Reporting and handover
+
+- The final report for every implementation task must include:
+  - the exact commands executed;
+  - test pass/fail/skipped counts;
+  - Playwright browser test results;
+  - browser console, uncaught exception/page-error and failed-network-request findings;
+  - the manual testing performed;
+  - any remaining failures or limitations.
+- Update `PROJECT_CONTEXT.md` after each completed implementation task with the verified implementation and testing status.
+
+#### 11.5 Current repository testing setup
+
+- Existing automated suites use the Node.js built-in `node:test` runner and the npm scripts listed in the Testing conventions section of `docs/CLAUDE.md`.
+- Next.js allows only one `next dev` server per project directory. Run the Next.js test files sequentially (`--test-concurrency=1`) and never start two `next dev` servers in parallel.
+- Tests that touch shared or DEV databases must be read-only unless I explicitly approve creating and cleaning up test data.
+- Playwright is **installed and configured** as of 2026-12-12: `@playwright/test@1.66.0` is a devDependency, Chromium is the only installed browser, and the suite lives in `e2e/` with `playwright.config.ts`.
+- Playwright starts its own `next dev` server on port `3100` through its `webServer` option. It must not be started while another `next dev` server runs in this repository: the config refuses to start in that case, because a different port does not bypass Next.js's single-dev-server-per-project restriction.
+- Two Chromium projects run the same tests: `desktop-chromium` (1440×1000) and `mobile-chromium` (Pixel 5). Runs use one worker and no retries.
+- The shared test fixture fails a test on browser console errors, uncaught page errors, genuine failed network requests and unexpected HTTP 4xx/5xx responses. Normal navigation aborts and browser-shutdown aborts are ignored; expected responses (for example the intentional 404) must be allowed explicitly in the test.
+- Playwright scripts: `npm run test:e2e`, `npm run test:e2e:headed`, `npm run test:e2e:ui`, `npm run test:e2e:report`.
+- The existing `test-errors.mjs` headless-Chrome/CDP harness predates this policy and must not be extended. New UI/runtime work must use Playwright.
