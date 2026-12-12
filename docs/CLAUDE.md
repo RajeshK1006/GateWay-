@@ -167,6 +167,19 @@ Indexes on `request_logs`:
 - Verify the Razorpay webhook signature before changing any plan.
 - Validate request bodies with Zod.
 
+## Testing conventions
+
+- Use the Node.js built-in `node:test` runner and the existing npm scripts. Do not add Vitest, Jest, Playwright or any new test dependency without approval.
+- Organize tests by feature area and keep one concern per file:
+  - `test-logging.mjs` — gateway request logging (GW-08/GW-10).
+  - `test-logs.mjs` — `/logs` page shell, table, pagination, invalid page and database-failure states (DB-02).
+  - `test-log-filters.mjs` — `/logs` filter URL rules and filter behavior (DB-03).
+  - `test-logs-helpers.mjs` — shared server lifecycle, HTTP fetch, read-only DEV database and assertion helpers. Import from it; never duplicate its code into a test file.
+  - `test-errors.mjs` — branded 404 and error-boundary experience.
+- Scripts: `npm run test:logging`, `npm run test:logs` (runs `test-logs.mjs` then `test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:errors`.
+- Next.js allows only one dev server per project directory. Run the Next.js test files sequentially (`--test-concurrency=1`); never start two `next dev` instances in parallel.
+- Tests that touch Neon DEV must be read-only unless the user explicitly approves creating and cleaning up test data.
+
 ## How I want you to work with me
 
 1. **One small vertical slice at a time.** Each task should fit in about 1 hour and end with something I can run or click. Never build the whole project in one go.

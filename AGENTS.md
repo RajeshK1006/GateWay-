@@ -39,6 +39,8 @@ These project-specific instructions apply outside the Next.js-generated sections
 - Explain the implementation plan and affected files before coding.
 - Explain unfamiliar concepts in simple language.
 - Write relevant tests.
+- Organize automated tests by feature area with one concern per file: page/infrastructure tests in `test-logs.mjs`, `/logs` filter rules and behavior in `test-log-filters.mjs`, and shared helpers in `test-logs-helpers.mjs`. Reuse the helper module; do not duplicate it. Use the existing Node built-in `node:test` runner and npm scripts; do not add another test framework or dependency without approval.
+- Next.js allows only one `next dev` server per project directory. Run the Next.js test files sequentially (`--test-concurrency=1`) and never start two dev servers in parallel.
 - Run appropriate checks and report actual results.
 - Provide verification instructions and a suggested commit message.
 - Stop and wait for my approval before starting another task.

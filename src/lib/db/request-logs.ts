@@ -1,6 +1,18 @@
-import { desc } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  ilike,
+  isNotNull,
+  lt,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { requestLogs } from "@/lib/db/schema";
+import type { RequestLogFilters } from "@/lib/logs/filters";
 
 /**
  * Fixed page size from the product requirements (DB-02). The dashboard must
@@ -26,6 +38,18 @@ export type RequestLogsPage = {
   hasNextPage: boolean;
 };
 
+export type RequestLogsQuery = {
+  page: number;
+  filters: RequestLogFilters;
+  fromDate: Date | null;
+  toDateExclusive: Date | null;
+};
+
+export type RequestLogsFilterOptions = {
+  models: string[];
+  statuses: number[];
+};
+
 /**
  * Accept only a plain positive integer from the `page` query parameter.
  * Anything else falls back to the first page.
@@ -49,14 +73,60 @@ export function parsePageNumber(
 }
 
 /**
- * Read one page of request logs, newest first.
+ * Escape LIKE/ILIKE metacharacters so a search for `%`, `_` or `\` matches
+ * those literal characters instead of acting as a wildcard. PostgreSQL's
+ * default LIKE escape character is the backslash.
+ */
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+function buildWhereClause(query: RequestLogsQuery): SQL | undefined {
+  const { filters, fromDate, toDateExclusive } = query;
+  const conditions: SQL[] = [];
+
+  if (filters.model) {
+    conditions.push(eq(requestLogs.model, filters.model));
+  }
+
+  if (filters.status !== null) {
+    conditions.push(eq(requestLogs.status, filters.status));
+  }
+
+  if (fromDate) {
+    conditions.push(gte(requestLogs.createdAt, fromDate));
+  }
+
+  if (toDateExclusive) {
+    // Exclusive upper bound: the selected end day is inclusive in IST.
+    conditions.push(lt(requestLogs.createdAt, toDateExclusive));
+  }
+
+  if (filters.q) {
+    const pattern = `%${escapeLikePattern(filters.q)}%`;
+    const search = or(
+      ilike(requestLogs.model, pattern),
+      ilike(requestLogs.userTag, pattern),
+      ilike(requestLogs.featureTag, pattern),
+    );
+
+    if (search) {
+      conditions.push(search);
+    }
+  }
+
+  return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+/**
+ * Read one filtered page of request logs, newest first.
  *
  * Returns `null` when the database is not configured, so the page can show a
  * graceful error state instead of crashing. Query failures are thrown and
  * handled by the caller.
  */
 export async function getRequestLogsPage(
-  page: number,
+  query: RequestLogsQuery,
 ): Promise<RequestLogsPage | null> {
   const db = getDb();
 
@@ -64,6 +134,7 @@ export async function getRequestLogsPage(
     return null;
   }
 
+  const { page } = query;
   const offset = (page - 1) * REQUEST_LOGS_PAGE_SIZE;
 
   // Fetch one extra row to detect a next page without an expensive COUNT(*).
@@ -78,6 +149,7 @@ export async function getRequestLogsPage(
       createdAt: requestLogs.createdAt,
     })
     .from(requestLogs)
+    .where(buildWhereClause(query))
     .orderBy(desc(requestLogs.id))
     .limit(REQUEST_LOGS_PAGE_SIZE + 1)
     .offset(offset);
@@ -88,5 +160,40 @@ export async function getRequestLogsPage(
     rows: hasNextPage ? rows.slice(0, REQUEST_LOGS_PAGE_SIZE) : rows,
     page,
     hasNextPage,
+  };
+}
+
+/**
+ * Distinct filter options come from the data itself, so the dropdowns only
+ * offer values that currently exist. Returns `null` when the database is not
+ * configured.
+ */
+export async function getRequestLogsFilterOptions(): Promise<RequestLogsFilterOptions | null> {
+  const db = getDb();
+
+  if (!db) {
+    return null;
+  }
+
+  const [modelRows, statusRows] = await Promise.all([
+    db
+      .selectDistinct({ model: requestLogs.model })
+      .from(requestLogs)
+      .where(isNotNull(requestLogs.model))
+      .orderBy(asc(requestLogs.model)),
+    db
+      .selectDistinct({ status: requestLogs.status })
+      .from(requestLogs)
+      .where(isNotNull(requestLogs.status))
+      .orderBy(asc(requestLogs.status)),
+  ]);
+
+  return {
+    models: modelRows
+      .map((row) => row.model)
+      .filter((model): model is string => model !== null),
+    statuses: statusRows
+      .map((row) => row.status)
+      .filter((status): status is number => status !== null),
   };
 }

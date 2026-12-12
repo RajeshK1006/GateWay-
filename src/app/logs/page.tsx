@@ -11,13 +11,34 @@ export const metadata: Metadata = {
 
 const skeletonRows = Array.from({ length: 8 }, (_, index) => index);
 
+const filterSkeletonSpans = [
+  "xl:col-span-3",
+  "xl:col-span-3",
+  "xl:col-span-2",
+  "xl:col-span-2",
+  "xl:col-span-2",
+] as const;
+
 function LogsSkeleton() {
   return (
     <div aria-busy="true">
       <span role="status" className="sr-only">
         Loading request logs
       </span>
-      <div className="overflow-hidden rounded-lg border border-border">
+      <div className="rounded-lg border border-border p-4">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-12">
+          {filterSkeletonSpans.map((span, index) => (
+            <div key={`${span}-${index}`} className={`space-y-1.5 ${span}`}>
+              <Skeleton className="h-3 w-16 animate-none" />
+              <Skeleton className="h-8 w-full animate-none" />
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex gap-2">
+          <Skeleton className="h-8 w-24 animate-none" />
+        </div>
+      </div>
+      <div className="mt-4 overflow-hidden rounded-lg border border-border">
         <div className="border-b border-border bg-muted/40 px-4 py-3">
           <Skeleton className="h-3 w-40 animate-none" />
         </div>

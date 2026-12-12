@@ -11,7 +11,8 @@
     "db:migrate": "drizzle-kit migrate --config=drizzle.config.ts",
     "db:status": "drizzle-kit check --config=drizzle.config.ts",
     "test:logging": "node --env-file=.env.local --test test-logging.mjs",
-    "test:logs": "node --env-file=.env.local --test test-logs.mjs",
+    "test:logs": "node --env-file=.env.local --test --test-concurrency=1 test-logs.mjs test-log-filters.mjs",
+    "test:log-filters": "node --env-file=.env.local --test test-log-filters.mjs",
     "test:errors": "node --test test-errors.mjs"
   },
   "dependencies": {

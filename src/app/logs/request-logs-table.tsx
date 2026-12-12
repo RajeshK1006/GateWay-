@@ -94,7 +94,7 @@ export function RequestLogsTable({ rows }: { rows: RequestLogRow[] }) {
         </TableHeader>
         <TableBody>
           {rows.map((row) => (
-            <TableRow key={row.id}>
+            <TableRow key={row.id} data-log-id={row.id}>
               <TableCell
                 className={`${bodyCellClass} type-meta whitespace-nowrap font-mono tabular-nums text-muted-foreground`}
               >

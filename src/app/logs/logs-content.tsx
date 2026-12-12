@@ -2,19 +2,26 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  getRequestLogsFilterOptions,
   getRequestLogsPage,
   parsePageNumber,
   REQUEST_LOGS_PAGE_SIZE,
+  type RequestLogsFilterOptions,
+  type RequestLogsPage,
 } from "@/lib/db/request-logs";
+import {
+  buildLogsHref,
+  formatIstDate,
+  hasActiveFilters,
+  parseRequestLogFilters,
+  type RequestLogFilters,
+} from "@/lib/logs/filters";
+import { LogsFilters } from "./logs-filters";
 import { RequestLogsTable } from "./request-logs-table";
 
 type LogsContentProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
-
-function pageHref(page: number): string {
-  return page <= 1 ? "/logs" : `/logs?page=${page}`;
-}
 
 function StatePanel({
   title,
@@ -36,7 +43,41 @@ function StatePanel({
   );
 }
 
-function EmptyState({ page }: { page: number }) {
+function EmptyState({
+  filters,
+  page,
+}: {
+  filters: RequestLogFilters;
+  page: number;
+}) {
+  if (hasActiveFilters(filters)) {
+    if (page > 1) {
+      return (
+        <StatePanel
+          title="No request logs on this page"
+          description="This page is beyond the newest matching requests."
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link href={buildLogsHref(filters, 1)}>Back to first page</Link>
+            </Button>
+          }
+        />
+      );
+    }
+
+    return (
+      <StatePanel
+        title="No request logs match these filters"
+        description="Try a different search term or date range, or clear the filters to see every request."
+        action={
+          <Button asChild variant="outline" size="sm">
+            <Link href="/logs">Clear filters</Link>
+          </Button>
+        }
+      />
+    );
+  }
+
   if (page > 1) {
     return (
       <StatePanel
@@ -73,10 +114,42 @@ function ErrorState() {
   );
 }
 
+function ActiveFiltersSummary({ filters }: { filters: RequestLogFilters }) {
+  const parts: string[] = [];
+
+  if (filters.q) {
+    parts.push(`search "${filters.q}"`);
+  }
+
+  if (filters.model) {
+    parts.push(`model ${filters.model}`);
+  }
+
+  if (filters.status !== null) {
+    parts.push(`status ${filters.status}`);
+  }
+
+  if (filters.from && filters.to) {
+    parts.push(`${formatIstDate(filters.from)} to ${formatIstDate(filters.to)}`);
+  } else if (filters.from) {
+    parts.push(`from ${formatIstDate(filters.from)}`);
+  } else if (filters.to) {
+    parts.push(`until ${formatIstDate(filters.to)}`);
+  }
+
+  return (
+    <p className="type-secondary text-muted-foreground">
+      Active filters: {parts.join(" · ")} (IST)
+    </p>
+  );
+}
+
 function LogsPagination({
+  filters,
   page,
   hasNextPage,
 }: {
+  filters: RequestLogFilters;
   page: number;
   hasNextPage: boolean;
 }) {
@@ -87,7 +160,7 @@ function LogsPagination({
     >
       {page > 1 ? (
         <Button asChild variant="outline" size="sm">
-          <Link href={pageHref(page - 1)} rel="prev">
+          <Link href={buildLogsHref(filters, page - 1)} rel="prev">
             Previous
           </Link>
         </Button>
@@ -101,7 +174,7 @@ function LogsPagination({
 
       {hasNextPage ? (
         <Button asChild variant="outline" size="sm">
-          <Link href={pageHref(page + 1)} rel="next">
+          <Link href={buildLogsHref(filters, page + 1)} rel="next">
             Next
           </Link>
         </Button>
@@ -117,32 +190,85 @@ function LogsPagination({
 export async function LogsContent({ searchParams }: LogsContentProps) {
   const params = await searchParams;
   const page = parsePageNumber(params.page);
+  const { filters, fromDate, toDateExclusive, invalidDateRange } =
+    parseRequestLogFilters(params);
 
-  let result;
+  let options: RequestLogsFilterOptions | null = null;
+  let result: RequestLogsPage | null = null;
 
   try {
-    result = await getRequestLogsPage(page);
+    if (invalidDateRange) {
+      options = await getRequestLogsFilterOptions();
+    } else {
+      [options, result] = await Promise.all([
+        getRequestLogsFilterOptions(),
+        getRequestLogsPage({ page, filters, fromDate, toDateExclusive }),
+      ]);
+    }
   } catch {
     // Keep the message generic: no connection string, SQL, or credentials.
     console.error("[logs] failed to load request logs");
     return <ErrorState />;
   }
 
+  if (!options) {
+    return <ErrorState />;
+  }
+
+  if (invalidDateRange) {
+    return (
+      <div className="space-y-4">
+        <LogsFilters
+          key={buildLogsHref(filters)}
+          filters={filters}
+          options={options}
+        />
+        <StatePanel
+          title="Invalid date range"
+          description="The From date is after the To date. Adjust the dates to see request logs."
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link href={buildLogsHref({ ...filters, from: null, to: null })}>
+                Clear dates
+              </Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
   if (!result) {
     return <ErrorState />;
   }
 
-  if (result.rows.length === 0) {
-    return <EmptyState page={page} />;
-  }
-
   return (
     <div className="space-y-4">
-      <p className="type-secondary text-muted-foreground">
-        Newest first · {REQUEST_LOGS_PAGE_SIZE} per page · metadata only
-      </p>
-      <RequestLogsTable rows={result.rows} />
-      <LogsPagination page={page} hasNextPage={result.hasNextPage} />
+      <LogsFilters
+        key={buildLogsHref(filters)}
+        filters={filters}
+        options={options}
+      />
+
+      {hasActiveFilters(filters) ? (
+        <ActiveFiltersSummary filters={filters} />
+      ) : null}
+
+      {result.rows.length === 0 ? (
+        <EmptyState filters={filters} page={page} />
+      ) : (
+        <>
+          <p className="type-secondary text-muted-foreground">
+            Newest first · {REQUEST_LOGS_PAGE_SIZE} per page · metadata only
+          </p>
+          <RequestLogsTable rows={result.rows} />
+          <LogsPagination
+            filters={filters}
+            page={page}
+            hasNextPage={result.hasNextPage}
+          />
+        </>
+      )}
     </div>
   );
 }
