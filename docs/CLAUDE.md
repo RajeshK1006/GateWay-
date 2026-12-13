@@ -167,6 +167,84 @@ Indexes on `request_logs`:
 - Verify the Razorpay webhook signature before changing any plan.
 - Validate request bodies with Zod.
 
+## Git and GitHub workflow (permanent)
+
+These rules are permanent and apply to every Git and GitHub operation.
+
+### Repository
+
+- The canonical GitHub repository is `https://github.com/RajeshK1006/GateWay-`.
+- The repository's Git username and email are already configured locally. Do not change them.
+- Never request, print, expose or store Git passwords, personal access tokens, OAuth tokens or any other credentials.
+- Never assume credentials are available. When an operation is explicitly authorized, verify that operation's authentication and stop if credentials are unavailable.
+- Preserve all existing local commits and history.
+
+### Initial repository publication
+
+The intended initial publication sequence is:
+
+1. Preserve all existing local project commits and history.
+2. Publish the existing project history to the remote `master` branch.
+3. Establish the `main`, `uat`, `qa` and `prod` branches.
+4. Verify the branches and commit history after publication.
+
+- This sequence is the intended workflow, not authorization to execute it now.
+- Do not initialize another repository, overwrite existing history, force-push or discard local commits.
+- Before the actual publication, inspect the existing local branch, commit history, remote configuration and GitHub repository state, and report any conflicts before proceeding.
+- Do not begin publication until I explicitly approve that operation.
+
+### Feature branch workflow
+
+For every new feature or implementation task:
+
+1. Synchronize the local `main` branch with the remote `main` branch before starting.
+2. Create a dedicated branch named `feature/<feature-name>` using a short, descriptive, lowercase kebab-case feature name.
+3. Implement only the approved task on that feature branch.
+4. Follow all project rules, including mandatory tests, Playwright browser testing for UI/runtime changes, and documentation updates.
+5. Run the relevant regression tests.
+6. Review the changes and ensure there are no unrelated modifications.
+7. Push the feature branch only after my explicit approval.
+8. Create a pull request targeting `main` only after my explicit approval.
+9. Handle PR review and merge through the GitHub UI.
+10. After the PR is merged, synchronize local `main` before creating another feature branch.
+
+Never start a new feature branch from an outdated local `main` or from another feature branch.
+
+### Pull request rules
+
+- Every feature should have its own pull request targeting `main`.
+- Pull request descriptions must summarize the feature, the implementation, the testing performed and any relevant limitations.
+- Do not combine unrelated features into one pull request.
+- Do not merge without the required review and approval policy.
+- Do not bypass branch protection or required checks.
+- GitHub generally does not allow the PR author's own review to count as an approval. Do not claim that self-approval is possible without verifying the repository's actual settings.
+- Where the same account is used for both PR creation and repository administration, distinguish between:
+  - formal approval by a separate authorized reviewer; and
+  - the PR author merging through the GitHub UI where repository settings permit it.
+
+### Branch responsibilities
+
+| Branch | Intended responsibility |
+|---|---|
+| `master` | Initial publication of the existing local project history. |
+| `main` | Primary integration branch and target for feature pull requests. |
+| `uat` | UAT environment branch. |
+| `qa` | QA environment branch. |
+| `prod` | Production environment branch. |
+
+These are intended branch responsibilities only. Do not invent automatic branch-promotion rules, deployment triggers or CI/CD behaviour; those must be defined and approved separately.
+
+### Approval and safety policy
+
+- Never commit, push, create a remote, create or delete branches, or open, approve or merge pull requests without my explicit approval for the relevant operation.
+- Permission to implement a feature is not permission to push it.
+- Permission to create documentation is not permission to execute Git operations.
+- Before any push, show the branch, remote, commits and files that will be pushed.
+- Before any pull request, show the source branch, target branch and change summary.
+- Stop and wait for my approval whenever an operation requires it.
+- Inspect staged files before committing and ensure environment files and secrets are excluded.
+- Do not commit or push documentation changes without my explicit approval.
+
 ## Testing conventions
 
 **Mandatory testing policy** (the agent checklist also appears in `AGENTS.md` section 11):
