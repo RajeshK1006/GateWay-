@@ -167,6 +167,32 @@ test("home page renders and primary navigation works", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Request logs", exact: true }))
     .toHaveAttribute("aria-current", "page");
 
+  const logsRegion = page.getByRole("region", { name: "Request logs table" });
+  const hasTable = (await logsRegion.count()) > 0;
+  if (hasTable) {
+    await expect(
+      logsRegion.getByRole("columnheader", { name: "Cost" }),
+    ).toBeVisible();
+    await expect(
+      logsRegion.locator("thead tr").getByRole("columnheader"),
+    ).toHaveCount(7);
+
+    const costCells = logsRegion.locator("tbody tr td:nth-child(6)");
+    if ((await costCells.count()) > 0) {
+      await expect(costCells.first()).toHaveText(
+        /^(—|₹0\.00|₹\d+(?:\.\d{1,4})?)$/,
+      );
+      const style = await costCells
+        .first()
+        .evaluate((element) => ({
+          textAlign: getComputedStyle(element).textAlign,
+          fontVariantNumeric: getComputedStyle(element).fontVariantNumeric,
+        }));
+      expect(style.textAlign).toBe("right");
+      expect(style.fontVariantNumeric).toContain("tabular-nums");
+    }
+  }
+
   await expectNoPageOverflow(page);
 });
 
