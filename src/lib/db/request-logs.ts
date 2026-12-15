@@ -28,6 +28,7 @@ export type RequestLogRow = {
   status: number | null;
   promptTokens: number | null;
   completionTokens: number | null;
+  costInr: string | null;
   latencyMs: number | null;
   createdAt: Date | null;
 };
@@ -145,6 +146,7 @@ export async function getRequestLogsPage(
       status: requestLogs.status,
       promptTokens: requestLogs.promptTokens,
       completionTokens: requestLogs.completionTokens,
+      costInr: requestLogs.costInr,
       latencyMs: requestLogs.latencyMs,
       createdAt: requestLogs.createdAt,
     })

@@ -6,6 +6,10 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { neon } from "@neondatabase/serverless";
+import {
+  calculateCostInr,
+  parseUsdToInr,
+} from "./src/lib/gateway/cost.ts";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const nextBin = path.join(
@@ -36,6 +40,27 @@ if (!process.env.GROQ_API_KEY) {
 
 const sql = neon(realDatabaseUrl);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Pricing is optional until the generated migration is applied and the seed is
+ * executed. Missing table/rows are treated as "no pricing" for these tests.
+ */
+async function readPricing(provider, modelName) {
+  try {
+    const rows = await sql.query(
+      `select input_usd_per_m::text as input_price,
+              output_usd_per_m::text as output_price
+         from public.models
+        where provider = $1 and model_name = $2
+        limit 2`,
+      [provider, modelName],
+    );
+
+    return rows.length === 1 ? rows[0] : null;
+  } catch {
+    return null;
+  }
+}
 
 function wrongPasswordDatabaseUrl() {
   const url = new URL(realDatabaseUrl);
@@ -373,7 +398,16 @@ describe(
         row.completion_tokens > 0,
         `expected completion_tokens > 0, got ${row.completion_tokens}`,
       );
-      assert.equal(Number(row.cost_inr), 0);
+      // Pricing is seeded outside this test suite. When the migration is
+      // applied, the seed is executed and USD_TO_INR is valid, a priced Groq
+      // model must produce a non-zero four-decimal INR cost.
+      const pricing = await readPricing("groq", model);
+      const usdToInr = parseUsdToInr(process.env.USD_TO_INR);
+      if (usdToInr !== null && pricing) {
+        assert.ok(Number(row.cost_inr) > 0);
+      } else {
+        assert.equal(Number(row.cost_inr), 0);
+      }
       assert.ok(row.latency_ms >= 0);
       assert.equal(row.user_tag, tag);
       assert.equal(row.feature_tag, "logging-test");
@@ -513,6 +547,51 @@ describe(
       assert.equal(row.completion_tokens, 5);
     });
 
+    it("GW-09: seeded pricing produces a calculated cost when available", async () => {
+      stub.setMode("usage");
+      const tag = `gw-test-cost-${runId}`;
+      const model = "openai/gpt-oss-20b";
+
+      const result = await postJson(
+        server.baseUrl,
+        {
+          model,
+          messages: [{ role: "user", content: "hi" }],
+        },
+        { "x-gw-user": tag },
+      );
+
+      assert.equal(result.status, 200);
+
+      const row = await waitForLog(tag);
+      assert.ok(row);
+      const pricing = await readPricing("groq", model);
+      const usdToInr = parseUsdToInr(process.env.USD_TO_INR);
+
+      if (!pricing || usdToInr === null) {
+        // Without a valid exchange rate the gateway safely records zero cost.
+        assert.equal(Number(row.cost_inr), 0);
+        return;
+      }
+
+      const expected = calculateCostInr(
+        {
+          inputUsdPerM: pricing.input_price,
+          outputUsdPerM: pricing.output_price,
+        },
+        {
+          promptTokens: row.prompt_tokens,
+          completionTokens: row.completion_tokens,
+        },
+        usdToInr,
+      );
+      assert.equal(expected.reason, undefined);
+      // numeric(12,6) returns trailing zeroes (for example 0.000200) while
+      // calculateCostInr returns a four-decimal string (0.0002); compare the
+      // amount, not the raw textual representation.
+      assert.equal(Number(row.cost_inr), Number(expected.costInr));
+    });
+
     it("GW-08: only metadata is stored, never prompt/response/credentials", async () => {
       stub.setMode("usage");
       const tag = `gw-test-privacy-${runId}`;
@@ -567,6 +646,49 @@ describe(
       assertRejectedLog(row, 502);
       assert.equal(row.model, "stub-model");
       assert.equal(row.provider, "groq");
+    });
+  },
+);
+
+describe(
+  "invalid USD_TO_INR",
+  { concurrency: false },
+  () => {
+    let server;
+    let stub;
+
+    before(async () => {
+      stub = await createStubProvider();
+      server = await startNextServer({
+        GROQ_CHAT_COMPLETIONS_URL: stub.url,
+        USD_TO_INR: "not-a-number",
+      });
+    });
+
+    after(async () => {
+      await server?.stop();
+      await stub?.close();
+    });
+
+    it("GW-09: invalid exchange rate leaves the response intact and records zero cost", async () => {
+      stub.setMode("usage");
+      const tag = `gw-test-invalid-rate-${runId}`;
+
+      const result = await postJson(
+        server.baseUrl,
+        {
+          model: "openai/gpt-oss-20b",
+          messages: [{ role: "user", content: "hi" }],
+        },
+        { "x-gw-user": tag },
+      );
+
+      assert.equal(result.status, 200);
+      assert.equal(result.json?.choices?.[0]?.message?.content, "stub response");
+
+      const row = await waitForLog(tag);
+      assert.ok(row);
+      assert.equal(Number(row.cost_inr), 0);
     });
   },
 );

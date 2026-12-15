@@ -227,7 +227,19 @@ export function assertTableHeadings(html) {
   assert.ok(html.includes("Status"));
   assert.ok(html.includes("Prompt tokens"));
   assert.ok(html.includes("Completion tokens"));
+  assert.ok(html.includes("Cost"));
   assert.ok(html.includes("Latency"));
+}
+
+export async function readLogCostSummary() {
+  const rows = await sql.query(
+    `select cost_inr::text as cost_inr
+       from public.request_logs
+      order by id desc
+      limit 50`,
+  );
+
+  return rows.map((row) => row.cost_inr);
 }
 
 export const PAGE_SIZE = 50;

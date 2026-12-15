@@ -1,5 +1,7 @@
 import { getDb } from "@/lib/db";
+import { getModelPricing } from "@/lib/db/models";
 import { requestLogs } from "@/lib/db/schema";
+import { calculateCostInr, parseUsdToInr } from "@/lib/gateway/cost";
 
 export type RequestLogInput = {
   model: string | null;
@@ -49,6 +51,57 @@ function extractTokenUsage(body?: ArrayBuffer): {
   }
 }
 
+async function resolveCostInr(input: {
+  provider: string | null;
+  model: string | null;
+  promptTokens: number;
+  completionTokens: number;
+}): Promise<string> {
+  const usdToInr = parseUsdToInr(process.env.USD_TO_INR);
+  if (usdToInr === null) {
+    console.warn(
+      "[request-logging] USD_TO_INR is missing or invalid; recording cost_inr=0",
+    );
+    return "0.0000";
+  }
+
+  try {
+    const pricing = await getModelPricing(input.provider, input.model);
+    if (!pricing) {
+      console.warn(
+        "[request-logging] model pricing not found; recording cost_inr=0",
+      );
+      return "0.0000";
+    }
+
+    const result = calculateCostInr(
+      {
+        inputUsdPerM: pricing.inputUsdPerM,
+        outputUsdPerM: pricing.outputUsdPerM,
+      },
+      {
+        promptTokens: input.promptTokens,
+        completionTokens: input.completionTokens,
+      },
+      usdToInr,
+    );
+
+    if (result.reason) {
+      console.warn(
+        "[request-logging] cost calculation unavailable; recording cost_inr=0",
+      );
+      return "0.0000";
+    }
+
+    return result.costInr;
+  } catch {
+    console.warn(
+      "[request-logging] pricing lookup failed; recording cost_inr=0",
+    );
+    return "0.0000";
+  }
+}
+
 /**
  * Write one metadata-only `request_logs` row.
  *
@@ -66,15 +119,19 @@ export async function logRequest(input: RequestLogInput): Promise<void> {
     const { promptTokens, completionTokens } = extractTokenUsage(
       input.responseBody,
     );
+    const costInr = await resolveCostInr({
+      provider: input.provider,
+      model: input.model,
+      promptTokens,
+      completionTokens,
+    });
 
     await db.insert(requestLogs).values({
       model: input.model,
       provider: input.provider,
       promptTokens,
       completionTokens,
-      // GW-09 will calculate this from provider prices. Task 5 uses the
-      // approved zero default because no models/price table exists yet.
-      costInr: "0",
+      costInr,
       latencyMs: nonNegativeInteger(input.latencyMs),
       status: nonNegativeInteger(input.status),
       userTag: input.userTag,

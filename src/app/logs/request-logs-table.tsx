@@ -8,6 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { RequestLogRow } from "@/lib/db/request-logs";
+import { formatCostInr } from "@/lib/gateway/cost";
 
 const timestampFormatter = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
@@ -88,6 +89,9 @@ export function RequestLogsTable({ rows }: { rows: RequestLogRow[] }) {
               Completion tokens
             </TableHead>
             <TableHead scope="col" className={`${headCellClass} text-right`}>
+              Cost
+            </TableHead>
+            <TableHead scope="col" className={`${headCellClass} text-right`}>
               Latency
             </TableHead>
           </TableRow>
@@ -134,6 +138,11 @@ export function RequestLogsTable({ rows }: { rows: RequestLogRow[] }) {
                 className={`${bodyCellClass} text-right font-mono tabular-nums`}
               >
                 {formatCount(row.completionTokens)}
+              </TableCell>
+              <TableCell
+                className={`${bodyCellClass} text-right font-mono tabular-nums`}
+              >
+                {formatCostInr(row.costInr)}
               </TableCell>
               <TableCell
                 className={`${bodyCellClass} text-right font-mono tabular-nums`}
