@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import { formatCostInr } from "./src/lib/gateway/cost.ts";
 import {
   assertNoSecrets,
   assertPageShell,
   assertTableHeadings,
   fetchLogsPage,
+  readLogCostSummary,
   readLogSummary,
   startNextServer,
   wrongPasswordDatabaseUrl,
@@ -48,6 +50,20 @@ describe(
       }
     });
 
+    it("GW-09: renders INR cost formatting from stored values", async () => {
+      const result = await fetchLogsPage(server);
+      assert.equal(result.status, 200);
+
+      const costs = await readLogCostSummary();
+      if (costs.length === 0) {
+        return;
+      }
+
+      const rendered = costs.map((value) => formatCostInr(value));
+
+      assert.ok(rendered.some((value) => result.html.includes(value)));
+    });
+
     it("DB-02: page 2 is bounded and handles datasets smaller than one page", async () => {
       const result = await fetchLogsPage(server, "?page=2");
 
@@ -57,7 +73,9 @@ describe(
 
       if (summary.count > 50) {
         assertTableHeadings(result.html);
-        assert.ok(result.html.includes("Page 2"));
+        assert.ok(
+          result.html.replace(/<!--[\s\S]*?-->/g, "").includes("Page 2"),
+        );
       } else {
         assert.ok(result.html.includes("No request logs on this page"));
         assert.ok(result.html.includes("Back to latest"));
