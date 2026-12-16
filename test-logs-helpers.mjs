@@ -28,7 +28,7 @@ export const realDatabaseUrl = process.env.DATABASE_URL?.trim();
 
 if (!realDatabaseUrl) {
   throw new Error(
-    "DATABASE_URL is required. Run this test with: npm run test:logs",
+    "DATABASE_URL is required. Run the command with --env-file=.env.local (for example: npm run test:models).",
   );
 }
 

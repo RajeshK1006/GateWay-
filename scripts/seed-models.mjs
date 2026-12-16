@@ -4,10 +4,10 @@
  * Run with: node --env-file=.env.local scripts/seed-models.mjs
  * (Requires explicit approval before running against any database.)
  *
- * No unique constraint is approved, so this script finds rows by
- * (provider, model_name). It updates exactly one matching row, inserts when no
- * row exists and aborts when duplicates exist. It does not protect against
- * concurrent executions.
+ * The approved unique constraint prevents duplicate (provider, model_name)
+ * rows, so this script finds rows by (provider, model_name). It updates exactly
+ * one matching row, inserts when no row exists and keeps a defensive duplicate
+ * abort. It does not protect against concurrent executions.
  */
 import { neon } from "@neondatabase/serverless";
 
