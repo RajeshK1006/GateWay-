@@ -18,7 +18,8 @@
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report",
-    "test:cost": "node --test test-cost.mjs"
+    "test:cost": "node --test test-cost.mjs",
+    "test:models": "node --env-file=.env.local --test test-models.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

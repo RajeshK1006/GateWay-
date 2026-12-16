@@ -68,6 +68,7 @@ These project-specific instructions apply outside the Next.js-generated sections
 - Foreign keys should only reference tables that exist. Do not invent relationships to future tables.
 - Consider primary-key and foreign-key indexing appropriately, accounting for PostgreSQL's actual indexing behavior.
 - Do not assume PostgreSQL has SQL Server-style permanently maintained clustered indexes. PostgreSQL `CLUSTER` is a one-time physical reorder operation (and not automatically maintained on inserts/updates); treat index choices based on real query patterns.
+- Approved exception (data correctness, not performance): `models(provider, model_name)` has a unique constraint (enforced by a unique index) to prevent duplicate pricing rows for the same provider/model pair. This is an explicit exception to the "no secondary indexes just in case" rule and must not be used as precedent for other columns.
 
 ### 6. Security
 - Never commit secrets or expose credentials.
@@ -102,22 +103,24 @@ The intended initial publication sequence is:
 - Before the actual publication, inspect the existing local branch, commit history, remote configuration and GitHub repository state, and report any conflicts before proceeding.
 - Do not begin publication until I explicitly approve that operation.
 
-#### 7.2 Feature branch workflow
+#### 7.2 Feature and fix branch workflow
 
 For every new feature or implementation task:
 
 1. Synchronize the local `main` branch with the remote `main` branch before starting.
-2. Create a dedicated branch named `feature/<feature-name>` using a short, descriptive, lowercase kebab-case feature name.
-3. Implement only the approved task on that feature branch.
+2. Create a dedicated branch from that up-to-date `main` using a short, descriptive, lowercase kebab-case name:
+   - `feature/<feature-name>` for a new feature.
+   - `fix/<short-kebab-name>` for a bug fix or correction to already-merged work.
+3. Implement only the approved task on that branch.
 4. Follow all project rules, including mandatory tests, Playwright browser testing for UI/runtime changes, and documentation updates.
 5. Run the relevant regression tests.
 6. Review the changes and ensure there are no unrelated modifications.
-7. Push the feature branch only after my explicit approval.
+7. Push the branch only after my explicit approval.
 8. Create a pull request targeting `main` only after my explicit approval.
 9. Handle PR review and merge through the GitHub UI.
-10. After the PR is merged, synchronize local `main` before creating another feature branch.
+10. After the PR is merged, synchronize local `main` before creating another feature or fix branch.
 
-Never start a new feature branch from an outdated local `main` or from another feature branch.
+Never start a new feature or fix branch from an outdated local `main` or from another feature/fix branch.
 
 #### 7.3 Pull request rules
 
