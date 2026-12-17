@@ -127,6 +127,7 @@ Indexes on `request_logs`:
 - Foreign keys may reference only tables that already exist; never invent FKs to future tables.
 - Consider PK/FK indexing based on PostgreSQL's actual indexing behavior (Postgres creates indexes for PK/unique constraints; it does **not** auto-create FK indexes).
 - PostgreSQL does not have SQL Server-style permanently maintained clustered indexes. `CLUSTER` is a one-time physical reorder and is not automatically maintained.
+- Approved DB-schema exceptions (data-correctness only) are maintained in `AGENTS.md` section 5; do not duplicate that list here.
 
 ## Gateway contract
 
@@ -138,16 +139,30 @@ Indexes on `request_logs`:
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `invalid_request` | Bad request body |
-| 400 | `model_not_found` | Model not in the `models` table |
+| 400 | `model_not_found` | Model id malformed, not in the `models` table, or its provider is not configured |
 | 401 | `invalid_api_key` | Key missing, unknown, or revoked |
 | 402 | `budget_exceeded` | Team over its monthly budget |
 | 429 | `rate_limited` | Key over its rate limit (include a `retry-after` header) |
 | 502 | `provider_error` | Provider failed |
+| 503 | `model_lookup_unavailable` | Database missing or model lookup query failed |
 
-- Checks run in this order: key → rate limit → budget → model lookup → forward.
+- Model ids use the format `<provider>/<model_name>`, for example `groq/openai/gpt-oss-20b`. Split the requested string at the **first** `/` only, so provider = `groq` and model_name = `openai/gpt-oss-20b`. Match provider and model_name exactly against the `models` table: no lowercasing and no extra trimming beyond the existing body validation.
+- Return 400 `model_not_found` (`type: "invalid_request_error"`) when there is no `/`, the provider or model_name part is empty (for example `/x` or `groq/`), no `(provider, model_name)` row exists in `models`, or the row's provider has no server-side configuration. The message names the requested model and lists the valid ids as `<provider>/<model_name>`, sorted, read from `models` restricted to configured providers. The provider is never called.
+- Model lookup is not best-effort: if the database is unavailable or the lookup query fails, return 503 `model_lookup_unavailable` (`type: "server_error"`) with a generic message (no connection details) and do not call the provider. Logging remains best-effort as usual.
+- Transient database resilience: `src/lib/db/errors.ts` provides `withDbRetry()` (one retry after ~500 ms, only for `timeout`/`network` errors; never for `auth`, `query`/constraint errors) and `describeDbError()`. Use `withDbRetry` only for GW-05 model lookup and valid-id listing, `/logs` queries, and the `request_logs` insert in `log.ts`. Do not add retries elsewhere without approval.
+- Safe database error logging: when catching a database error, log the fixed message plus `describeDbError(error)` (for example `[gateway] model lookup failed (timeout)`). Never log raw error messages, stacks, connection strings, hosts, users, passwords, SQL text or query parameters; `describeDbError` only emits a fixed category and safe code.
+- Forward a found model with only the `model` field replaced by `model_name`; every other request field passes through untouched, and the upstream status, body and content-type stay passed through unchanged.
+- Provider configuration lives in a plain map in `src/lib/gateway/providers.ts`: the chat-completions URL (including the test-only `GROQ_CHAT_COMPLETIONS_URL` override) and the key env var name (`GROQ_API_KEY`). Read the key on the server only; never log or return it.
+- Checks run in this order: key → rate limit → budget → model lookup → forward. Until key auth, rate limit and budget exist, the implemented order is: parse JSON → validate body → parse and look up model → check provider key → forward.
+- Logging rules (still via `after()`):
+  - Found model: log `provider` and the resolved `model_name` (for example provider `groq`, model `openai/gpt-oss-20b`) so `/logs` filters and the GW-09 cost lookup keep working unchanged.
+  - Rejected by `model_not_found`: status 400, 0 tokens, cost 0, the raw requested model string as `model`, and `provider = NULL`.
+  - Lookup unavailable: log status 503 when possible.
+  - All other rejection and failure logging stays unchanged.
 - Log with `after()` from `next/server`, so the user never waits on the database. Log rejected requests too, with 0 tokens.
 - A failed log write must never fail the user's request.
 - Cost formula: `(prompt_tokens × input_usd_per_m + completion_tokens × output_usd_per_m) / 1e6 × USD_TO_INR`. `USD_TO_INR` comes from env.
+- Store `cost_inr` at 6 decimals (`numeric(12,6)`) using exact integer arithmetic with half-up rounding; display it in `/logs` rounded half-up to 4 decimals. Rows written before this change keep their 4-decimal values; do not backfill them here.
 - Budget spend lives in Redis as `spend:{teamId}:{YYYY-MM}`. If Redis is down, fail open for rate limits and fail closed for budgets.
 - Streaming (`stream: true`) comes later: add `stream_options: { include_usage: true }`, pipe the SSE body back, and read usage from the final chunk.
 
@@ -193,22 +208,24 @@ The intended initial publication sequence is:
 - Before the actual publication, inspect the existing local branch, commit history, remote configuration and GitHub repository state, and report any conflicts before proceeding.
 - Do not begin publication until I explicitly approve that operation.
 
-### Feature branch workflow
+### Feature and fix branch workflow
 
 For every new feature or implementation task:
 
 1. Synchronize the local `main` branch with the remote `main` branch before starting.
-2. Create a dedicated branch named `feature/<feature-name>` using a short, descriptive, lowercase kebab-case feature name.
-3. Implement only the approved task on that feature branch.
+2. Create a dedicated branch from that up-to-date `main` using a short, descriptive, lowercase kebab-case name:
+   - `feature/<feature-name>` for a new feature.
+   - `fix/<short-kebab-name>` for a bug fix or correction to already-merged work.
+3. Implement only the approved task on that branch.
 4. Follow all project rules, including mandatory tests, Playwright browser testing for UI/runtime changes, and documentation updates.
 5. Run the relevant regression tests.
 6. Review the changes and ensure there are no unrelated modifications.
-7. Push the feature branch only after my explicit approval.
+7. Push the branch only after my explicit approval.
 8. Create a pull request targeting `main` only after my explicit approval.
 9. Handle PR review and merge through the GitHub UI.
-10. After the PR is merged, synchronize local `main` before creating another feature branch.
+10. After the PR is merged, synchronize local `main` before creating another feature or fix branch.
 
-Never start a new feature branch from an outdated local `main` or from another feature branch.
+Never start a new feature or fix branch from an outdated local `main` or from another feature/fix branch. Branch naming details are maintained in `AGENTS.md` section 7.2.
 
 ### Pull request rules
 
@@ -268,13 +285,16 @@ These are intended branch responsibilities only. Do not invent automatic branch-
 - Use the Node.js built-in `node:test` runner and the existing npm scripts for the current suites. Do not add Vitest, Jest or any other test framework without approval.
 - Organize tests by feature area and keep one concern per file:
   - `test-logging.mjs` — gateway request logging (GW-08/GW-10).
+  - `test-routing.mjs` — GW-05 provider-prefixed model routing, model lookup errors (400 `model_not_found`, 503 `model_lookup_unavailable`) and routed request logging, using the local stub provider and read-only DEV queries.
+  - `test-db-resilience.mjs` — pure unit tests (no database) for `describeDbError` (timeout, network, auth, query/constraint, unknown, secret redaction) and `withDbRetry` (one retry for transient errors, give up after two attempts, no retry for non-transient errors).
   - `test-logs.mjs` — `/logs` page shell, table, pagination, invalid page and database-failure states (DB-02).
   - `test-log-filters.mjs` — `/logs` filter URL rules and filter behavior (DB-03).
   - `test-logs-helpers.mjs` — shared server lifecycle, HTTP fetch, read-only DEV database and assertion helpers. Import from it; never duplicate its code into a test file.
   - `test-errors.mjs` - branded 404 and error-boundary experience (existing headless-Chrome/CDP harness; predates the Playwright requirement).
+  - `test-models.mjs` — GW-09 model pricing unique constraint (and backing index) verification against DEV using read-only catalog queries; requires `DATABASE_URL` via `npm run test:models`.
   - `e2e/smoke.spec.ts` - Playwright smoke journeys: home page and primary navigation, `/logs` filter apply/clear, and the intentional 404 verified by its HTTP status.
 - Playwright config: `playwright.config.ts` runs two Chromium projects (`desktop-chromium` at 1440×1000 and `mobile-chromium` using the Pixel 5 profile) with one worker and no retries. It starts its own `next dev` server on `127.0.0.1:3100` via `webServer` and writes a list report plus an HTML report to `playwright-report/`.
-- Scripts: `npm run test:logging`, `npm run test:logs` (runs `test-logs.mjs` then `test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:errors`, `npm run test:e2e`, `npm run test:e2e:headed`, `npm run test:e2e:ui`, `npm run test:e2e:report`.
+- Scripts: `npm run test:logging`, `npm run test:routing`, `npm run test:db-resilience`, `npm run test:cost`, `npm run test:logs` (runs `test-logs.mjs` then `test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:models`, `npm run test:errors`, `npm run test:e2e`, `npm run test:e2e:headed`, `npm run test:e2e:ui`, `npm run test:e2e:report`.
 - Next.js allows only one dev server per project directory, and a different port does not bypass that restriction. Run the Next.js test files sequentially (`--test-concurrency=1`); never start two `next dev` instances in parallel. Do not run Playwright while another `next dev` server is running in this repository; `playwright.config.ts` refuses to start in that case.
 - Tests that touch Neon DEV must be read-only unless the user explicitly approves creating and cleaning up test data. The Playwright smoke journeys stay read-only: they never POST to `/api/v1/chat/completions`.
 - Playwright tests share a fixture that fails a test on browser console errors, uncaught page errors, genuine failed network requests and unexpected HTTP 4xx/5xx responses. Normal navigation aborts and browser-shutdown aborts are ignored. A test that expects a 4xx/5xx response (for example the branded 404) must allow it explicitly with `monitor.allowHttp(...)` and verify the response status.

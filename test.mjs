@@ -9,7 +9,7 @@ const client = new OpenAI({
 
 async function main() {
   const response = await client.chat.completions.create({
-    model: "openai/gpt-oss-20b",
+    model: "groq/openai/gpt-oss-20b",
     messages: [
       {
         role: "user",

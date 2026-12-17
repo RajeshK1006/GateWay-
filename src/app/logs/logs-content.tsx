@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { describeDbError } from "@/lib/db/errors";
 import {
   getRequestLogsFilterOptions,
   getRequestLogsPage,
@@ -205,9 +206,11 @@ export async function LogsContent({ searchParams }: LogsContentProps) {
         getRequestLogsPage({ page, filters, fromDate, toDateExclusive }),
       ]);
     }
-  } catch {
-    // Keep the message generic: no connection string, SQL, or credentials.
-    console.error("[logs] failed to load request logs");
+  } catch (error) {
+    // Keep the message safe: no connection string, SQL, or credentials.
+    console.error(
+      `[logs] failed to load request logs (${describeDbError(error)})`,
+    );
     return <ErrorState />;
   }
 

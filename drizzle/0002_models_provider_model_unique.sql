@@ -1,0 +1,1 @@
+ALTER TABLE "models" ADD CONSTRAINT "models_provider_model_name_unique" UNIQUE NULLS NOT DISTINCT("provider","model_name");
