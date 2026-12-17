@@ -208,28 +208,37 @@ The intended initial publication sequence is:
 - Before the actual publication, inspect the existing local branch, commit history, remote configuration and GitHub repository state, and report any conflicts before proceeding.
 - Do not begin publication until I explicitly approve that operation.
 
-### Feature and fix branch workflow
+### Task branch workflow
 
-For every new feature or implementation task:
+For every new feature, fix or chore task:
 
-1. Synchronize the local `main` branch with the remote `main` branch before starting.
-2. Create a dedicated branch from that up-to-date `main` using a short, descriptive, lowercase kebab-case name:
+1. Synchronize the local `dev` branch with the remote `dev` branch before starting.
+2. Create a dedicated branch from that up-to-date `dev` using a short, descriptive, lowercase kebab-case name:
    - `feature/<feature-name>` for a new feature.
    - `fix/<short-kebab-name>` for a bug fix or correction to already-merged work.
+   - `chore/<short-kebab-name>` for documentation, cleanup or tooling with no behaviour change.
 3. Implement only the approved task on that branch.
 4. Follow all project rules, including mandatory tests, Playwright browser testing for UI/runtime changes, and documentation updates.
 5. Run the relevant regression tests.
 6. Review the changes and ensure there are no unrelated modifications.
 7. Push the branch only after my explicit approval.
-8. Create a pull request targeting `main` only after my explicit approval.
+8. Create a pull request targeting `dev` only after my explicit approval.
 9. Handle PR review and merge through the GitHub UI.
-10. After the PR is merged, synchronize local `main` before creating another feature or fix branch.
+10. After the PR is merged, synchronize local `dev` before creating another task branch.
 
-Never start a new feature or fix branch from an outdated local `main` or from another feature/fix branch. Branch naming details are maintained in `AGENTS.md` section 7.2.
+Never start a new task branch from an outdated local `dev` or from another task branch. Branch naming details are maintained in `AGENTS.md` section 7.2.
+
+Promotion path: `dev` → `main` → `qa` → `uat` → `prod`, one step at a time, each step as a pull request that I merge in the GitHub UI.
+
+Merge methods:
+
+- `feature`/`fix`/`chore` → `dev` pull requests may be squash-merged.
+- Every promotion pull request (`dev` → `main`, `main` → `qa`, `qa` → `uat`, `uat` → `prod`) must use "Create a merge commit", never squash.
+- Squashing a promotion creates divergent histories, so later promotions cannot fast-forward or merge cleanly.
 
 ### Pull request rules
 
-- Every feature should have its own pull request targeting `main`.
+- Every task should have its own pull request targeting `dev`.
 - Pull request descriptions must summarize the feature, the implementation, the testing performed and any relevant limitations.
 - Do not combine unrelated features into one pull request.
 - Do not merge without the required review and approval policy.
@@ -243,13 +252,16 @@ Never start a new feature or fix branch from an outdated local `main` or from an
 
 | Branch | Intended responsibility |
 |---|---|
-| `master` | Initial publication of the existing local project history. |
-| `main` | Primary integration branch and target for feature pull requests. |
-| `uat` | UAT environment branch. |
+| `dev` | Integration branch and target for all task pull requests. |
+| `main` | Stable, release-ready branch, promoted from `dev`. |
 | `qa` | QA environment branch. |
+| `uat` | UAT environment branch. |
 | `prod` | Production environment branch. |
+| `master` | Initial publication of the existing local project history; unused. |
 
-These are intended branch responsibilities only. Do not invent automatic branch-promotion rules, deployment triggers or CI/CD behaviour; those must be defined and approved separately.
+These are the approved branch responsibilities and promotion path. Do not invent automatic deployment triggers or CI/CD behaviour; those must be defined and approved separately.
+
+Code on `qa`, `uat` or `prod` does not mean those databases are migrated. Database migrations per environment still require separate explicit approval.
 
 ### Approval and safety policy
 
