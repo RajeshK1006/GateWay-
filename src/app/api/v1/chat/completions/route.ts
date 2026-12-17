@@ -1,8 +1,14 @@
 ﻿import { after } from "next/server";
+import {
+  findModel,
+  listModelIds,
+  type ModelRecord,
+} from "@/lib/db/models";
 import { logRequest } from "@/lib/gateway/log";
-
-const DEFAULT_GROQ_CHAT_COMPLETIONS_URL =
-  "https://api.groq.com/openai/v1/chat/completions";
+import {
+  getProviderConfig,
+  isConfiguredProvider,
+} from "@/lib/gateway/providers";
 
 type RequestLogDetails = {
   status: number;
@@ -45,6 +51,34 @@ export async function POST(request: Request) {
     }
   };
 
+  const modelLookupUnavailable = (requestedModel: string): Response => {
+    scheduleLog({ status: 503, model: requestedModel, provider: null });
+    return errorResponse(
+      503,
+      "server_error",
+      "model_lookup_unavailable",
+      "Model lookup is temporarily unavailable.",
+    );
+  };
+
+  const modelNotFound = async (requestedModel: string): Promise<Response> => {
+    let validIds: string[];
+
+    try {
+      validIds = await listValidModelIds();
+    } catch {
+      return modelLookupUnavailable(requestedModel);
+    }
+
+    scheduleLog({ status: 400, model: requestedModel, provider: null });
+    return errorResponse(
+      400,
+      "invalid_request_error",
+      "model_not_found",
+      modelNotFoundMessage(requestedModel, validIds),
+    );
+  };
+
   try {
     let body: unknown;
 
@@ -72,37 +106,63 @@ export async function POST(request: Request) {
 
     model = body.model;
 
-    const apiKey = process.env.GROQ_API_KEY;
+    const parsedModel = parseModelId(body.model);
+    if (!parsedModel || !isConfiguredProvider(parsedModel.provider)) {
+      return await modelNotFound(body.model);
+    }
+
+    let modelRecord: ModelRecord | null = null;
+    try {
+      modelRecord = await findModel(
+        parsedModel.provider,
+        parsedModel.modelName,
+      );
+    } catch {
+      return modelLookupUnavailable(body.model);
+    }
+
+    if (!modelRecord) {
+      return await modelNotFound(body.model);
+    }
+
+    const providerConfig = getProviderConfig(parsedModel.provider);
+    if (!providerConfig) {
+      return await modelNotFound(body.model);
+    }
+
+    const apiKey = process.env[providerConfig.apiKeyEnvVar];
     if (!apiKey) {
-      scheduleLog({ status: 500, model });
+      scheduleLog({ status: 500, model: body.model, provider: null });
       return errorResponse(
         500,
         "server_error",
         "missing_api_key",
-        "GROQ_API_KEY is not configured on the server.",
+        `${providerConfig.apiKeyEnvVar} is not configured on the server.`,
       );
     }
 
-    // Optional override used by the repeatable logging test to point the
-    // gateway at a local stub or an unreachable address. Defaults unchanged.
-    const providerUrl =
-      process.env.GROQ_CHAT_COMPLETIONS_URL ??
-      DEFAULT_GROQ_CHAT_COMPLETIONS_URL;
+    provider = parsedModel.provider;
 
-    provider = "groq";
+    // Only `model` changes: the provider receives the unprefixed upstream id
+    // and every other body field passes through untouched.
+    const upstreamPayload = { ...body, model: modelRecord.modelName };
 
     let upstream: Response;
     try {
-      upstream = await fetch(providerUrl, {
+      upstream = await fetch(providerConfig.chatCompletionsUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(upstreamPayload),
       });
     } catch {
-      scheduleLog({ status: 502, model, provider });
+      scheduleLog({
+        status: 502,
+        model: modelRecord.modelName,
+        provider,
+      });
       return errorResponse(
         502,
         "provider_error",
@@ -115,7 +175,7 @@ export async function POST(request: Request) {
 
     scheduleLog({
       status: upstream.status,
-      model,
+      model: modelRecord.modelName,
       provider,
       responseBody: upstreamBody,
     });
@@ -159,6 +219,48 @@ function isValidRequestBody(body: unknown): body is ChatCompletionRequestBody {
     Array.isArray(record.messages) &&
     record.messages.length > 0
   );
+}
+
+/**
+ * Split `<provider>/<model_name>` at the first "/" only.
+ *
+ * `groq/openai/gpt-oss-20b` becomes provider `groq` and model
+ * `openai/gpt-oss-20b`. No slash, an empty provider or an empty model name is
+ * invalid. Values are matched exactly; nothing is lowercased or trimmed.
+ */
+function parseModelId(
+  value: string,
+): { provider: string; modelName: string } | null {
+  const separator = value.indexOf("/");
+  if (separator <= 0) {
+    return null;
+  }
+
+  const provider = value.slice(0, separator);
+  const modelName = value.slice(separator + 1);
+
+  if (!provider || !modelName) {
+    return null;
+  }
+
+  return { provider, modelName };
+}
+
+async function listValidModelIds(): Promise<string[]> {
+  const records = await listModelIds();
+
+  return records
+    .filter((record) => isConfiguredProvider(record.provider))
+    .map((record) => `${record.provider}/${record.modelName}`)
+    .sort();
+}
+
+function modelNotFoundMessage(
+  requestedModel: string,
+  validIds: string[],
+): string {
+  const valid = validIds.length > 0 ? validIds.join(", ") : "none";
+  return `Model "${requestedModel}" is not available. Valid model ids: ${valid}.`;
 }
 
 function normalizeTag(value: string | null): string | null {
