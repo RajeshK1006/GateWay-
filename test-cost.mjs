@@ -13,7 +13,7 @@ const PRICING = {
 const RATE = 84;
 
 function expectZero(result, reason) {
-  assert.equal(result.costInr, "0.0000");
+  assert.equal(result.costInr, "0.000000");
   assert.equal(result.reason, reason);
 }
 
@@ -25,7 +25,7 @@ describe("GW-09 cost calculation", () => {
       RATE,
     );
     assert.equal(result.reason, undefined);
-    assert.equal(result.costInr, "31.5000");
+    assert.equal(result.costInr, "31.500000");
   });
 
   it("calculates input-only usage", () => {
@@ -34,7 +34,7 @@ describe("GW-09 cost calculation", () => {
       { promptTokens: 1_000_000, completionTokens: 0 },
       RATE,
     );
-    assert.equal(result.costInr, "6.3000");
+    assert.equal(result.costInr, "6.300000");
   });
 
   it("calculates output-only usage", () => {
@@ -43,7 +43,7 @@ describe("GW-09 cost calculation", () => {
       { promptTokens: 0, completionTokens: 1_000_000 },
       RATE,
     );
-    assert.equal(result.costInr, "25.2000");
+    assert.equal(result.costInr, "25.200000");
   });
 
   it("returns zero for zero usage", () => {
@@ -62,26 +62,47 @@ describe("GW-09 cost calculation", () => {
       83.75,
     );
     assert.equal(result.reason, undefined);
-    assert.equal(result.costInr, "0.4997");
+    assert.equal(result.costInr, "0.499673");
   });
 
-  it("rounds values below the half boundary down to four decimals", () => {
+  it("rounds values below the half boundary down to six decimals", () => {
     const result = calculateCostInr(
       { inputUsdPerM: "0", outputUsdPerM: "0.000001" },
       { promptTokens: 0, completionTokens: 1 },
       RATE,
     );
-    assert.equal(result.costInr, "0.0000");
+    assert.equal(result.costInr, "0.000000");
   });
 
-  it("rounds the exact half boundary up using integer arithmetic", () => {
+  it("rounds the exact six-decimal half boundary up using integer arithmetic", () => {
     // 0.5 USD per million tokens, one token, rate 100 = exactly 0.00005 INR.
     const result = calculateCostInr(
       { inputUsdPerM: "0.5", outputUsdPerM: "0" },
       { promptTokens: 1, completionTokens: 0 },
       100,
     );
-    assert.equal(result.costInr, "0.0001");
+    assert.equal(result.costInr, "0.000050");
+  });
+
+  it("rounds half-up at the seventh decimal with carry into the whole part", () => {
+    // 9.999995 USD per million tokens, one token, rate 100000 = 0.9999995 INR.
+    const result = calculateCostInr(
+      { inputUsdPerM: "9.999995", outputUsdPerM: "0" },
+      { promptTokens: 1, completionTokens: 0 },
+      100_000,
+    );
+    assert.equal(result.reason, undefined);
+    assert.equal(result.costInr, "1.000000");
+  });
+
+  it("accepts the upper numeric(12,6) boundary of 999999.999999", () => {
+    const result = calculateCostInr(
+      { inputUsdPerM: "999999.999999", outputUsdPerM: "0" },
+      { promptTokens: 1, completionTokens: 0 },
+      1_000_000,
+    );
+    assert.equal(result.reason, undefined);
+    assert.equal(result.costInr, "999999.999999");
   });
 
   it("rejects missing, empty and whitespace-only exchange rates", () => {
@@ -223,11 +244,27 @@ describe("GW-09 cost calculation", () => {
     );
   });
 
-  it("formats stored INR values for the logs table", () => {
-    assert.equal(formatCostInr("31.5000"), "₹31.50");
-    assert.equal(formatCostInr("0.0042"), "₹0.0042");
-    assert.equal(formatCostInr("0.0000"), "₹0.00");
+  it("formats stored six-decimal INR values for the logs table", () => {
+    assert.equal(formatCostInr("31.500000"), "₹31.50");
+    assert.equal(formatCostInr("0.004200"), "₹0.0042");
+    assert.equal(formatCostInr("0.000000"), "₹0.00");
     assert.equal(formatCostInr(0), "₹0.00");
     assert.equal(formatCostInr(null), "—");
+  });
+
+  it("rounds display values half-up to four decimals", () => {
+    assert.equal(formatCostInr("0.001499"), "₹0.0015");
+    assert.equal(formatCostInr("0.00144"), "₹0.0014");
+    assert.equal(formatCostInr("0.000050"), "₹0.0001");
+  });
+
+  it("carries display rounding into the whole rupee", () => {
+    assert.equal(formatCostInr("0.999950"), "₹1.00");
+    assert.equal(formatCostInr("9.999950"), "₹10.00");
+  });
+
+  it("shows a dash for empty and invalid stored values", () => {
+    assert.equal(formatCostInr(""), "—");
+    assert.equal(formatCostInr("not-a-number"), "—");
   });
 });

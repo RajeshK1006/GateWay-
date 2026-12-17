@@ -6,6 +6,7 @@
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -13,21 +14,33 @@
  * Model pricing records used by GW-09 cost calculation.
  *
  * The same model name may exist for different providers with different prices.
- * No secondary indexes or uniqueness constraints are added now; the primary key
- * provides its normal index. All non-primary-key columns are nullable by project
- * rule and values are supplied by the seed script / application logic.
+ * A data-correctness unique index prevents duplicate (provider, model_name)
+ * rows; NULLs are not distinct, so NULL values are also treated as duplicates.
+ * This is an approved exception to the project's minimal-index rule.
+ * All non-primary-key columns remain nullable by project rule and values are
+ * supplied by the seed script / application logic.
  */
-export const models = pgTable("models", {
-  id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
-  provider: text("provider"),
-  modelName: text("model_name"),
-  inputUsdPerM: numeric("input_usd_per_m", { precision: 12, scale: 6 }),
-  outputUsdPerM: numeric("output_usd_per_m", { precision: 12, scale: 6 }),
-  createdBy: bigint("created_by", { mode: "number" }),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
-  updatedBy: bigint("updated_by", { mode: "number" }),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
-});
+export const models = pgTable(
+  "models",
+  {
+    id: bigint("id", { mode: "number" })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    provider: text("provider"),
+    modelName: text("model_name"),
+    inputUsdPerM: numeric("input_usd_per_m", { precision: 12, scale: 6 }),
+    outputUsdPerM: numeric("output_usd_per_m", { precision: 12, scale: 6 }),
+    createdBy: bigint("created_by", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedBy: bigint("updated_by", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    unique("models_provider_model_name_unique")
+      .on(table.provider, table.modelName)
+      .nullsNotDistinct(),
+  ],
+);
 
 /**
  * One row per gateway request.

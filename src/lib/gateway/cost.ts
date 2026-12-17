@@ -1,7 +1,7 @@
 const TOKEN_SCALE = BigInt(1_000_000);
 const ZERO = BigInt(0);
 const TEN = BigInt(10);
-const COST_DECIMALS = BigInt(4);
+const COST_DECIMALS = BigInt(6);
 const COST_SCALE = TEN ** COST_DECIMALS;
 
 export type TokenUsage = {
@@ -112,20 +112,31 @@ export function formatCostInr(
   const unsigned = negative ? raw.slice(1) : raw;
   const [wholePartRaw, fractionPart = ""] = unsigned.split(".");
   const wholePart = wholePartRaw.replace(/^0+(?=\d)/, "") || "0";
-  const fraction = (fractionPart + "0000").slice(0, 4);
-  const isZero = wholePart === "0" && /^0*$/.test(fraction);
 
-  if (isZero) {
+  // Round half-up from six stored decimals to four displayed decimals using
+  // integer arithmetic only. A rounded fraction of 10000 carries into the
+  // whole part (for example 9.99995 becomes 10.00).
+  const fraction = (fractionPart + "000000").slice(0, 6);
+  const displayScale = BigInt(10_000);
+  let roundedWhole = BigInt(wholePart);
+  let roundedFraction = (BigInt(fraction) + BigInt(50)) / BigInt(100);
+  if (roundedFraction === displayScale) {
+    roundedWhole += BigInt(1);
+    roundedFraction = ZERO;
+  }
+
+  if (roundedWhole === ZERO && roundedFraction === ZERO) {
     return "₹0.00";
   }
 
+  const fraction4 = roundedFraction.toString().padStart(4, "0");
   const trimmedFractionLength = Math.max(
     2,
-    fraction.replace(/0+$/, "").length,
+    fraction4.replace(/0+$/, "").length,
   );
-  const displayFraction = fraction.slice(0, trimmedFractionLength);
+  const displayFraction = fraction4.slice(0, trimmedFractionLength);
 
-  return `${negative ? "-" : ""}₹${wholePart}.${displayFraction}`;
+  return `${negative ? "-" : ""}₹${roundedWhole.toString()}.${displayFraction}`;
 }
 
 /**
@@ -134,7 +145,7 @@ export function formatCostInr(
  * ((prompt_tokens * input_usd_per_m) + (completion_tokens * output_usd_per_m))
  *   / 1,000,000 * USD_TO_INR
  *
- * The result is rounded half-up to exactly 4 decimal places and returned as a
+ * The result is rounded half-up to exactly 6 decimal places and returned as a
  * fixed decimal string for storage in `numeric(12,6)`.
  */
 export function calculateCostInr(
@@ -143,17 +154,17 @@ export function calculateCostInr(
   usdToInr: number | null | undefined = parseUsdToInr(),
 ): CostCalculationResult {
   if (!pricing) {
-    return { costInr: "0.0000", reason: "missing_pricing" };
+    return { costInr: "0.000000", reason: "missing_pricing" };
   }
 
   if (!isFiniteNumber(usdToInr) || usdToInr <= 0) {
-    return { costInr: "0.0000", reason: "invalid_usd_to_inr" };
+    return { costInr: "0.000000", reason: "invalid_usd_to_inr" };
   }
 
   const promptTokens = normalizeTokenCount(usage?.promptTokens);
   const completionTokens = normalizeTokenCount(usage?.completionTokens);
   if (promptTokens === null || completionTokens === null) {
-    return { costInr: "0.0000", reason: "invalid_usage" };
+    return { costInr: "0.000000", reason: "invalid_usage" };
   }
 
   // Prices are numeric(12,6); parse with 6 decimal places to retain precision.
@@ -161,12 +172,12 @@ export function calculateCostInr(
   const inputPrice = parseDecimalScaled(pricing.inputUsdPerM, priceDecimals);
   const outputPrice = parseDecimalScaled(pricing.outputUsdPerM, priceDecimals);
   if (inputPrice === null || outputPrice === null) {
-    return { costInr: "0.0000", reason: "invalid_pricing" };
+    return { costInr: "0.000000", reason: "invalid_pricing" };
   }
 
   const rate = parseDecimalScaled(usdToInr, priceDecimals);
   if (rate === null) {
-    return { costInr: "0.0000", reason: "invalid_usd_to_inr" };
+    return { costInr: "0.000000", reason: "invalid_usd_to_inr" };
   }
 
   const usdMicros = promptTokens * inputPrice + completionTokens * outputPrice;
@@ -174,15 +185,15 @@ export function calculateCostInr(
   const denominator = TOKEN_SCALE * TEN ** priceDecimals * TEN ** priceDecimals;
   const rounded = roundHalfUp(numerator, denominator);
 
-  // numeric(12,6) allows up to 999999.999999; we store 4dp but keep within range.
-  const maxScaled = BigInt(999999) * COST_SCALE + BigInt(9999);
+  // numeric(12,6) allows up to 999999.999999; store 6dp within that range.
+  const maxScaled = BigInt(999999) * COST_SCALE + BigInt(999999);
   if (rounded < ZERO || rounded > maxScaled) {
-    return { costInr: "0.0000", reason: "out_of_range" };
+    return { costInr: "0.000000", reason: "out_of_range" };
   }
 
   const whole = rounded / COST_SCALE;
   const fraction = rounded % COST_SCALE;
   return {
-    costInr: `${whole.toString()}.${fraction.toString().padStart(4, "0")}`,
+    costInr: `${whole.toString()}.${fraction.toString().padStart(6, "0")}`,
   };
 }

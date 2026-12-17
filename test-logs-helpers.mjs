@@ -1,13 +1,15 @@
 /**
- * Shared helpers for the `/logs` Node test suites.
+ * Shared helpers for the gateway and `/logs` Node test suites.
  *
- * Filter-specific helpers live in `test-log-filters.mjs`; this module only
- * contains the server lifecycle, HTTP fetch and read-only DEV database
- * utilities used by both `/logs` test files.
+ * Filter-specific helpers live in `test-log-filters.mjs`; this module holds
+ * the server lifecycle, stub provider, gateway/log HTTP fetch and read-only
+ * DEV database utilities used by `test-logging.mjs`, `test-routing.mjs`,
+ * `test-logs.mjs`, `test-log-filters.mjs` and `test-models.mjs`.
  */
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createServer as createHttpServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +30,7 @@ export const realDatabaseUrl = process.env.DATABASE_URL?.trim();
 
 if (!realDatabaseUrl) {
   throw new Error(
-    "DATABASE_URL is required. Run this test with: npm run test:logs",
+    "DATABASE_URL is required. Run the command with --env-file=.env.local (for example: npm run test:models).",
   );
 }
 
@@ -151,6 +153,247 @@ export async function startNextServer(envOverrides = {}) {
     getLogs: () => logs,
     stop: () => stopNextServer(child),
   };
+}
+
+/**
+ * Local OpenAI-compatible stub provider used by the gateway test suites.
+ *
+ * It records every received request and response so routing tests can assert
+ * the forwarded body and passthrough without calling a real provider.
+ */
+export async function createStubProvider() {
+  let mode = "usage";
+  const requests = [];
+  const responses = [];
+
+  const server = createHttpServer((request, response) => {
+    const chunks = [];
+
+    request.on("data", (chunk) => chunks.push(chunk));
+
+    request.on("end", () => {
+      let requestBody = null;
+      try {
+        requestBody = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        requestBody = null;
+      }
+
+      requests.push({
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        body: requestBody,
+      });
+
+      if (mode === "error") {
+        const errorBody = {
+          error: {
+            message: "stub provider failure",
+            type: "server_error",
+            code: "stub_error",
+          },
+        };
+
+        responses.push(errorBody);
+        response.writeHead(503, { "content-type": "application/json" });
+        response.end(JSON.stringify(errorBody));
+        return;
+      }
+
+      const body = {
+        id: "chatcmpl-stub",
+        object: "chat.completion",
+        created: Math.floor(Date.now() / 1000),
+        model: "stub-model",
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: "stub response" },
+            finish_reason: "stop",
+          },
+        ],
+      };
+
+      if (mode === "usage") {
+        body.usage = {
+          prompt_tokens: 11,
+          completion_tokens: 5,
+          total_tokens: 16,
+        };
+      }
+
+      responses.push(body);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(body));
+    });
+  });
+
+  const port = await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve(typeof address === "object" && address ? address.port : 0);
+    });
+  });
+
+  return {
+    url: `http://127.0.0.1:${port}/chat/completions`,
+    setMode(nextMode) {
+      mode = nextMode;
+    },
+    getRequests() {
+      return requests;
+    },
+    getRequestCount() {
+      return requests.length;
+    },
+    getResponses() {
+      return responses;
+    },
+    reset() {
+      requests.length = 0;
+      responses.length = 0;
+    },
+    async close() {
+      if (!server.listening) {
+        return;
+      }
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+export async function findLatestLog(tag) {
+  const rows = await sql.query(
+    `select id, org_id, team_id, key_id, model, provider, prompt_tokens,
+            completion_tokens, cost_inr, latency_ms, status, user_tag,
+            feature_tag, created_by, updated_by, created_at, updated_at
+       from public.request_logs
+      where user_tag = $1
+      order by id desc
+      limit 1`,
+    [tag],
+  );
+
+  return rows[0] ?? null;
+}
+
+export async function countLogs(tag) {
+  const rows = await sql.query(
+    "select count(*)::int as count from public.request_logs where user_tag = $1",
+    [tag],
+  );
+
+  return rows[0]?.count ?? 0;
+}
+
+export async function waitForLog(tag, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+
+  while (Date.now() < deadline) {
+    try {
+      const row = await findLatestLog(tag);
+      if (row) {
+        return row;
+      }
+    } catch (error) {
+      lastError = error;
+    }
+
+    await sleep(250);
+  }
+
+  if (lastError) {
+    throw lastError;
+  }
+
+  return null;
+}
+
+export async function waitForNoLog(tag, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    if ((await countLogs(tag)) > 0) {
+      return false;
+    }
+    await sleep(250);
+  }
+
+  return true;
+}
+
+export async function waitForLogs(server, marker, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    if (server.getLogs().includes(marker)) {
+      return true;
+    }
+    await sleep(250);
+  }
+
+  return server.getLogs().includes(marker);
+}
+
+export async function postJson(baseUrl, payload, headers = {}, rawBody) {
+  const response = await fetch(`${baseUrl}/api/v1/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: rawBody ?? JSON.stringify(payload),
+    signal: AbortSignal.timeout(60000),
+  });
+
+  const text = await response.text();
+  let json = null;
+
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+
+  return {
+    status: response.status,
+    contentType: response.headers.get("content-type"),
+    text,
+    json,
+  };
+}
+
+export function assertRejectedLog(row, expectedStatus) {
+  assert.ok(row, "expected a request_logs row");
+  assert.equal(row.status, expectedStatus);
+  assert.equal(row.prompt_tokens, 0);
+  assert.equal(row.completion_tokens, 0);
+  assert.equal(row.cost_inr, "0.000000");
+  assert.equal(row.org_id, null);
+  assert.equal(row.team_id, null);
+  assert.equal(row.key_id, null);
+}
+
+/**
+ * Pricing is optional until the models migration is applied and the seed is
+ * executed. Missing table/rows are treated as "no pricing" for the tests.
+ */
+export async function readPricing(provider, modelName) {
+  try {
+    const rows = await sql.query(
+      `select input_usd_per_m::text as input_price,
+              output_usd_per_m::text as output_price
+         from public.models
+        where provider = $1 and model_name = $2
+        limit 2`,
+      [provider, modelName],
+    );
+
+    return rows.length === 1 ? rows[0] : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchLogsPage(server, query = "") {
