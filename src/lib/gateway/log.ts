@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/db";
+import { describeDbError, withDbRetry } from "@/lib/db/errors";
 import { getModelPricing } from "@/lib/db/models";
 import { requestLogs } from "@/lib/db/schema";
 import { calculateCostInr, parseUsdToInr } from "@/lib/gateway/cost";
@@ -62,7 +63,7 @@ async function resolveCostInr(input: {
     console.warn(
       "[request-logging] USD_TO_INR is missing or invalid; recording cost_inr=0",
     );
-    return "0.0000";
+    return "0.000000";
   }
 
   try {
@@ -71,7 +72,7 @@ async function resolveCostInr(input: {
       console.warn(
         "[request-logging] model pricing not found; recording cost_inr=0",
       );
-      return "0.0000";
+      return "0.000000";
     }
 
     const result = calculateCostInr(
@@ -90,15 +91,15 @@ async function resolveCostInr(input: {
       console.warn(
         "[request-logging] cost calculation unavailable; recording cost_inr=0",
       );
-      return "0.0000";
+      return "0.000000";
     }
 
     return result.costInr;
-  } catch {
+  } catch (error) {
     console.warn(
-      "[request-logging] pricing lookup failed; recording cost_inr=0",
+      `[request-logging] pricing lookup failed (${describeDbError(error)}); recording cost_inr=0`,
     );
-    return "0.0000";
+    return "0.000000";
   }
 }
 
@@ -126,20 +127,24 @@ export async function logRequest(input: RequestLogInput): Promise<void> {
       completionTokens,
     });
 
-    await db.insert(requestLogs).values({
-      model: input.model,
-      provider: input.provider,
-      promptTokens,
-      completionTokens,
-      costInr,
-      latencyMs: nonNegativeInteger(input.latencyMs),
-      status: nonNegativeInteger(input.status),
-      userTag: input.userTag,
-      featureTag: input.featureTag,
+    await withDbRetry(async () => {
+      await db.insert(requestLogs).values({
+        model: input.model,
+        provider: input.provider,
+        promptTokens,
+        completionTokens,
+        costInr,
+        latencyMs: nonNegativeInteger(input.latencyMs),
+        status: nonNegativeInteger(input.status),
+        userTag: input.userTag,
+        featureTag: input.featureTag,
+      });
     });
-  } catch {
-    // Keep the message generic: no connection string, headers, prompt,
-    // response content, or API key may be printed.
-    console.error("[request-logging] failed to write request_logs row");
+  } catch (error) {
+    // Keep the message safe: no connection string, headers, prompt, response
+    // content, or API key may be printed.
+    console.error(
+      `[request-logging] failed to write request_logs row (${describeDbError(error)})`,
+    );
   }
 }

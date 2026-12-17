@@ -11,6 +11,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { withDbRetry } from "@/lib/db/errors";
 import { requestLogs } from "@/lib/db/schema";
 import type { RequestLogFilters } from "@/lib/logs/filters";
 
@@ -139,22 +140,24 @@ export async function getRequestLogsPage(
   const offset = (page - 1) * REQUEST_LOGS_PAGE_SIZE;
 
   // Fetch one extra row to detect a next page without an expensive COUNT(*).
-  const rows = await db
-    .select({
-      id: requestLogs.id,
-      model: requestLogs.model,
-      status: requestLogs.status,
-      promptTokens: requestLogs.promptTokens,
-      completionTokens: requestLogs.completionTokens,
-      costInr: requestLogs.costInr,
-      latencyMs: requestLogs.latencyMs,
-      createdAt: requestLogs.createdAt,
-    })
-    .from(requestLogs)
-    .where(buildWhereClause(query))
-    .orderBy(desc(requestLogs.id))
-    .limit(REQUEST_LOGS_PAGE_SIZE + 1)
-    .offset(offset);
+  const rows = await withDbRetry(async () =>
+    db
+      .select({
+        id: requestLogs.id,
+        model: requestLogs.model,
+        status: requestLogs.status,
+        promptTokens: requestLogs.promptTokens,
+        completionTokens: requestLogs.completionTokens,
+        costInr: requestLogs.costInr,
+        latencyMs: requestLogs.latencyMs,
+        createdAt: requestLogs.createdAt,
+      })
+      .from(requestLogs)
+      .where(buildWhereClause(query))
+      .orderBy(desc(requestLogs.id))
+      .limit(REQUEST_LOGS_PAGE_SIZE + 1)
+      .offset(offset),
+  );
 
   const hasNextPage = rows.length > REQUEST_LOGS_PAGE_SIZE;
 
@@ -177,18 +180,20 @@ export async function getRequestLogsFilterOptions(): Promise<RequestLogsFilterOp
     return null;
   }
 
-  const [modelRows, statusRows] = await Promise.all([
-    db
-      .selectDistinct({ model: requestLogs.model })
-      .from(requestLogs)
-      .where(isNotNull(requestLogs.model))
-      .orderBy(asc(requestLogs.model)),
-    db
-      .selectDistinct({ status: requestLogs.status })
-      .from(requestLogs)
-      .where(isNotNull(requestLogs.status))
-      .orderBy(asc(requestLogs.status)),
-  ]);
+  const [modelRows, statusRows] = await withDbRetry(async () =>
+    Promise.all([
+      db
+        .selectDistinct({ model: requestLogs.model })
+        .from(requestLogs)
+        .where(isNotNull(requestLogs.model))
+        .orderBy(asc(requestLogs.model)),
+      db
+        .selectDistinct({ status: requestLogs.status })
+        .from(requestLogs)
+        .where(isNotNull(requestLogs.status))
+        .orderBy(asc(requestLogs.status)),
+    ]),
+  );
 
   return {
     models: modelRows
