@@ -139,13 +139,24 @@ Indexes on `request_logs`:
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `invalid_request` | Bad request body |
-| 400 | `model_not_found` | Model not in the `models` table |
+| 400 | `model_not_found` | Model id malformed, not in the `models` table, or its provider is not configured |
 | 401 | `invalid_api_key` | Key missing, unknown, or revoked |
 | 402 | `budget_exceeded` | Team over its monthly budget |
 | 429 | `rate_limited` | Key over its rate limit (include a `retry-after` header) |
 | 502 | `provider_error` | Provider failed |
+| 503 | `model_lookup_unavailable` | Database missing or model lookup query failed |
 
-- Checks run in this order: key → rate limit → budget → model lookup → forward.
+- Model ids use the format `<provider>/<model_name>`, for example `groq/openai/gpt-oss-20b`. Split the requested string at the **first** `/` only, so provider = `groq` and model_name = `openai/gpt-oss-20b`. Match provider and model_name exactly against the `models` table: no lowercasing and no extra trimming beyond the existing body validation.
+- Return 400 `model_not_found` (`type: "invalid_request_error"`) when there is no `/`, the provider or model_name part is empty (for example `/x` or `groq/`), no `(provider, model_name)` row exists in `models`, or the row's provider has no server-side configuration. The message names the requested model and lists the valid ids as `<provider>/<model_name>`, sorted, read from `models` restricted to configured providers. The provider is never called.
+- Model lookup is not best-effort: if the database is unavailable or the lookup query fails, return 503 `model_lookup_unavailable` (`type: "server_error"`) with a generic message (no connection details) and do not call the provider. Logging remains best-effort as usual.
+- Forward a found model with only the `model` field replaced by `model_name`; every other request field passes through untouched, and the upstream status, body and content-type stay passed through unchanged.
+- Provider configuration lives in a plain map in `src/lib/gateway/providers.ts`: the chat-completions URL (including the test-only `GROQ_CHAT_COMPLETIONS_URL` override) and the key env var name (`GROQ_API_KEY`). Read the key on the server only; never log or return it.
+- Checks run in this order: key → rate limit → budget → model lookup → forward. Until key auth, rate limit and budget exist, the implemented order is: parse JSON → validate body → parse and look up model → check provider key → forward.
+- Logging rules (still via `after()`):
+  - Found model: log `provider` and the resolved `model_name` (for example provider `groq`, model `openai/gpt-oss-20b`) so `/logs` filters and the GW-09 cost lookup keep working unchanged.
+  - Rejected by `model_not_found`: status 400, 0 tokens, cost 0, the raw requested model string as `model`, and `provider = NULL`.
+  - Lookup unavailable: log status 503 when possible.
+  - All other rejection and failure logging stays unchanged.
 - Log with `after()` from `next/server`, so the user never waits on the database. Log rejected requests too, with 0 tokens.
 - A failed log write must never fail the user's request.
 - Cost formula: `(prompt_tokens × input_usd_per_m + completion_tokens × output_usd_per_m) / 1e6 × USD_TO_INR`. `USD_TO_INR` comes from env.
@@ -272,6 +283,7 @@ These are intended branch responsibilities only. Do not invent automatic branch-
 - Use the Node.js built-in `node:test` runner and the existing npm scripts for the current suites. Do not add Vitest, Jest or any other test framework without approval.
 - Organize tests by feature area and keep one concern per file:
   - `test-logging.mjs` — gateway request logging (GW-08/GW-10).
+  - `test-routing.mjs` — GW-05 provider-prefixed model routing, model lookup errors (400 `model_not_found`, 503 `model_lookup_unavailable`) and routed request logging, using the local stub provider and read-only DEV queries.
   - `test-logs.mjs` — `/logs` page shell, table, pagination, invalid page and database-failure states (DB-02).
   - `test-log-filters.mjs` — `/logs` filter URL rules and filter behavior (DB-03).
   - `test-logs-helpers.mjs` — shared server lifecycle, HTTP fetch, read-only DEV database and assertion helpers. Import from it; never duplicate its code into a test file.
@@ -279,7 +291,7 @@ These are intended branch responsibilities only. Do not invent automatic branch-
   - `test-models.mjs` — GW-09 model pricing unique constraint (and backing index) verification against DEV using read-only catalog queries; requires `DATABASE_URL` via `npm run test:models`.
   - `e2e/smoke.spec.ts` - Playwright smoke journeys: home page and primary navigation, `/logs` filter apply/clear, and the intentional 404 verified by its HTTP status.
 - Playwright config: `playwright.config.ts` runs two Chromium projects (`desktop-chromium` at 1440×1000 and `mobile-chromium` using the Pixel 5 profile) with one worker and no retries. It starts its own `next dev` server on `127.0.0.1:3100` via `webServer` and writes a list report plus an HTML report to `playwright-report/`.
-- Scripts: `npm run test:logging`, `npm run test:logs` (runs `test-logs.mjs` then `test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:models`, `npm run test:errors`, `npm run test:e2e`, `npm run test:e2e:headed`, `npm run test:e2e:ui`, `npm run test:e2e:report`.
+- Scripts: `npm run test:logging`, `npm run test:routing`, `npm run test:logs` (runs `test-logs.mjs` then `test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:models`, `npm run test:errors`, `npm run test:e2e`, `npm run test:e2e:headed`, `npm run test:e2e:ui`, `npm run test:e2e:report`.
 - Next.js allows only one dev server per project directory, and a different port does not bypass that restriction. Run the Next.js test files sequentially (`--test-concurrency=1`); never start two `next dev` instances in parallel. Do not run Playwright while another `next dev` server is running in this repository; `playwright.config.ts` refuses to start in that case.
 - Tests that touch Neon DEV must be read-only unless the user explicitly approves creating and cleaning up test data. The Playwright smoke journeys stay read-only: they never POST to `/api/v1/chat/completions`.
 - Playwright tests share a fixture that fails a test on browser console errors, uncaught page errors, genuine failed network requests and unexpected HTTP 4xx/5xx responses. Normal navigation aborts and browser-shutdown aborts are ignored. A test that expects a 4xx/5xx response (for example the branded 404) must allow it explicitly with `monitor.allowHttp(...)` and verify the response status.
