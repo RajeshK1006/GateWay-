@@ -153,6 +153,12 @@ describe(
       );
       assert.ok(result.html.includes("Try again"));
       assertNoSecrets(result.html);
+      assert.ok(
+        server
+          .getLogs()
+          .includes("[logs] failed to load request logs (auth"),
+        "expected a safe database error reason in server logs",
+      );
     });
   },
 );

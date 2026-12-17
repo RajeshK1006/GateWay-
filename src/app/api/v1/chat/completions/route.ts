@@ -1,4 +1,5 @@
 ﻿import { after } from "next/server";
+import { describeDbError } from "@/lib/db/errors";
 import {
   findModel,
   listModelIds,
@@ -66,7 +67,10 @@ export async function POST(request: Request) {
 
     try {
       validIds = await listValidModelIds();
-    } catch {
+    } catch (error) {
+      console.error(
+        `[gateway] valid model id listing failed (${describeDbError(error)})`,
+      );
       return modelLookupUnavailable(requestedModel);
     }
 
@@ -117,7 +121,10 @@ export async function POST(request: Request) {
         parsedModel.provider,
         parsedModel.modelName,
       );
-    } catch {
+    } catch (error) {
+      console.error(
+        `[gateway] model lookup failed (${describeDbError(error)})`,
+      );
       return modelLookupUnavailable(body.model);
     }
 
