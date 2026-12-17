@@ -149,6 +149,7 @@ Indexes on `request_logs`:
 - Log with `after()` from `next/server`, so the user never waits on the database. Log rejected requests too, with 0 tokens.
 - A failed log write must never fail the user's request.
 - Cost formula: `(prompt_tokens × input_usd_per_m + completion_tokens × output_usd_per_m) / 1e6 × USD_TO_INR`. `USD_TO_INR` comes from env.
+- Store `cost_inr` at 6 decimals (`numeric(12,6)`) using exact integer arithmetic with half-up rounding; display it in `/logs` rounded half-up to 4 decimals. Rows written before this change keep their 4-decimal values; do not backfill them here.
 - Budget spend lives in Redis as `spend:{teamId}:{YYYY-MM}`. If Redis is down, fail open for rate limits and fail closed for budgets.
 - Streaming (`stream: true`) comes later: add `stream_options: { include_usage: true }`, pipe the SSE body back, and read usage from the final chunk.
 

@@ -347,7 +347,7 @@ function assertRejectedLog(row, expectedStatus) {
   assert.equal(row.status, expectedStatus);
   assert.equal(row.prompt_tokens, 0);
   assert.equal(row.completion_tokens, 0);
-  assert.equal(Number(row.cost_inr), 0);
+  assert.equal(row.cost_inr, "0.000000");
   assert.equal(row.org_id, null);
   assert.equal(row.team_id, null);
   assert.equal(row.key_id, null);
@@ -400,13 +400,13 @@ describe(
       );
       // Pricing is seeded outside this test suite. When the migration is
       // applied, the seed is executed and USD_TO_INR is valid, a priced Groq
-      // model must produce a non-zero four-decimal INR cost.
+      // model must produce a non-zero six-decimal INR cost.
       const pricing = await readPricing("groq", model);
       const usdToInr = parseUsdToInr(process.env.USD_TO_INR);
       if (usdToInr !== null && pricing) {
         assert.ok(Number(row.cost_inr) > 0);
       } else {
-        assert.equal(Number(row.cost_inr), 0);
+        assert.equal(row.cost_inr, "0.000000");
       }
       assert.ok(row.latency_ms >= 0);
       assert.equal(row.user_tag, tag);
@@ -498,7 +498,7 @@ describe(
       assert.equal(row.provider, "groq");
       assert.equal(row.prompt_tokens, 0);
       assert.equal(row.completion_tokens, 0);
-      assert.equal(Number(row.cost_inr), 0);
+      assert.equal(row.cost_inr, "0.000000");
     });
 
     it("GW-08: provider non-2xx response is passed through and its status is logged", async () => {
@@ -570,7 +570,7 @@ describe(
 
       if (!pricing || usdToInr === null) {
         // Without a valid exchange rate the gateway safely records zero cost.
-        assert.equal(Number(row.cost_inr), 0);
+        assert.equal(row.cost_inr, "0.000000");
         return;
       }
 
@@ -586,10 +586,9 @@ describe(
         usdToInr,
       );
       assert.equal(expected.reason, undefined);
-      // numeric(12,6) returns trailing zeroes (for example 0.000200) while
-      // calculateCostInr returns a four-decimal string (0.0002); compare the
-      // amount, not the raw textual representation.
-      assert.equal(Number(row.cost_inr), Number(expected.costInr));
+      // Both the stored numeric(12,6) value and calculateCostInr now use six
+      // decimals, so their text representations can be compared exactly.
+      assert.equal(row.cost_inr, expected.costInr);
     });
 
     it("GW-08: only metadata is stored, never prompt/response/credentials", async () => {
@@ -688,7 +687,7 @@ describe(
 
       const row = await waitForLog(tag);
       assert.ok(row);
-      assert.equal(Number(row.cost_inr), 0);
+      assert.equal(row.cost_inr, "0.000000");
     });
   },
 );

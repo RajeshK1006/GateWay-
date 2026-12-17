@@ -62,7 +62,7 @@ async function resolveCostInr(input: {
     console.warn(
       "[request-logging] USD_TO_INR is missing or invalid; recording cost_inr=0",
     );
-    return "0.0000";
+    return "0.000000";
   }
 
   try {
@@ -71,7 +71,7 @@ async function resolveCostInr(input: {
       console.warn(
         "[request-logging] model pricing not found; recording cost_inr=0",
       );
-      return "0.0000";
+      return "0.000000";
     }
 
     const result = calculateCostInr(
@@ -90,7 +90,7 @@ async function resolveCostInr(input: {
       console.warn(
         "[request-logging] cost calculation unavailable; recording cost_inr=0",
       );
-      return "0.0000";
+      return "0.000000";
     }
 
     return result.costInr;
@@ -98,7 +98,7 @@ async function resolveCostInr(input: {
     console.warn(
       "[request-logging] pricing lookup failed; recording cost_inr=0",
     );
-    return "0.0000";
+    return "0.000000";
   }
 }
 
