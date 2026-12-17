@@ -1,5 +1,6 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { getDb } from "@/lib/db";
+import { withDbRetry } from "@/lib/db/errors";
 import { models } from "@/lib/db/schema";
 
 export type ModelPricingRecord = {
@@ -37,14 +38,18 @@ export async function findModel(
 ): Promise<ModelRecord | null> {
   const db = requireDb();
 
-  const rows = await db
-    .select({
-      provider: models.provider,
-      modelName: models.modelName,
-    })
-    .from(models)
-    .where(and(eq(models.provider, provider), eq(models.modelName, modelName)))
-    .limit(1);
+  const rows = await withDbRetry(async () =>
+    db
+      .select({
+        provider: models.provider,
+        modelName: models.modelName,
+      })
+      .from(models)
+      .where(
+        and(eq(models.provider, provider), eq(models.modelName, modelName)),
+      )
+      .limit(1),
+  );
 
   const row = rows[0];
   if (!row?.provider || !row.modelName) {
@@ -63,13 +68,15 @@ export async function findModel(
 export async function listModelIds(): Promise<ModelRecord[]> {
   const db = requireDb();
 
-  const rows = await db
-    .select({
-      provider: models.provider,
-      modelName: models.modelName,
-    })
-    .from(models)
-    .where(and(isNotNull(models.provider), isNotNull(models.modelName)));
+  const rows = await withDbRetry(async () =>
+    db
+      .select({
+        provider: models.provider,
+        modelName: models.modelName,
+      })
+      .from(models)
+      .where(and(isNotNull(models.provider), isNotNull(models.modelName))),
+  );
 
   const records: ModelRecord[] = [];
   for (const row of rows) {

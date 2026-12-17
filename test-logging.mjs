@@ -455,11 +455,23 @@ describe(
       assert.equal(result.json?.error?.type, "server_error");
       assert.equal(result.json?.error?.code, "model_lookup_unavailable");
       assert.equal(stub.getRequestCount(), 0);
+      assert.ok(
+        server
+          .getLogs()
+          .includes("[gateway] model lookup failed (auth"),
+        "expected a safe lookup error reason in server logs",
+      );
 
       const markerSeen = await waitForLogs(server, logFailureMarker);
       assert.ok(
         markerSeen,
         "expected the isolated database error marker in server logs",
+      );
+      assert.ok(
+        server
+          .getLogs()
+          .includes("[request-logging] failed to write request_logs row (auth"),
+        "expected a safe insert error reason in server logs",
       );
       assert.equal(await countLogs(tag), 0);
     });
