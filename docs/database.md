@@ -1,0 +1,185 @@
+# Database: schema rules and migrations
+
+This project uses **Drizzle ORM + Drizzle Kit** for PostgreSQL (Neon) schema migrations.
+
+## Purpose
+
+- Provide a safe, reviewable, version-controlled database migration workflow.
+- Ensure the same reviewed SQL migrations are promoted across environments.
+- Prevent accidental schema drift or silent migration edits.
+
+## Source of truth
+
+- **Schema source:** `src/lib/db/schema.ts` (and future schema modules it exports)
+- **Generated migrations:** `drizzle/` (SQL files + Drizzle metadata/journal/snapshots)
+- **Migration framework config:** `drizzle.config.ts`
+- **Human-readable migration history log:** `docs/migrations/README.md` (per-migration entries in the same folder)
+
+Do not treat this file as a replacement for Drizzle-generated migration files or metadata.
+
+## Permanent database schema rules
+
+Apply these rules whenever creating or altering database tables, in every environment. These rules are permanent and apply to every table, not only `request_logs`. Check these rules during migration planning and review.
+
+- All columns must be nullable by default, except primary keys, which must be NOT NULL.
+- Every table must contain these four audit columns: `created_by`, `created_at`, `updated_by`, `updated_at`.
+- `created_by` and `updated_by` must store the **user ID** (`bigint`, matching `users.id`), never a free-text name, email or other display value. When the `users` table exists, these columns should reference `users.id`; until then they use the same `bigint` type without an FK. Apply this to every table, including `request_logs`.
+- Do not introduce `NOT NULL` constraints on ordinary columns unless I explicitly approve an exception.
+- Primary keys are mandatory. Use the appropriate PostgreSQL primary-key strategy.
+- Avoid creating too many indexes during initial table creation.
+- Do not create secondary indexes automatically just because a column exists or might be queried someday.
+- Add indexes only when actual application queries and demonstrated performance requirements justify them.
+- Foreign keys should only reference tables that exist. Do not invent relationships to future tables.
+- Consider primary-key and foreign-key indexing appropriately, accounting for PostgreSQL's actual indexing behavior (PostgreSQL creates indexes for primary keys and unique constraints; it does not auto-create indexes for foreign-key columns).
+- Do not assume PostgreSQL has SQL Server-style permanently maintained clustered indexes. PostgreSQL `CLUSTER` is a one-time physical reorder operation (and not automatically maintained on inserts/updates); treat index choices based on real query patterns.
+
+### Approved exceptions
+
+Approved exceptions (data correctness, not performance) are recorded here; do not extend them to other columns or use them as precedent.
+
+- `models(provider, model_name)` has a unique constraint (enforced by a unique index, `NULLS NOT DISTINCT` since migration `0002`) to prevent duplicate pricing rows for the same provider/model pair. This is an explicit exception to the "no secondary indexes just in case" rule.
+
+## Required environment variables
+
+- `DATABASE_URL` (secret): PostgreSQL connection string for the target environment (DEV/QA/UAT/PROD).
+
+Rules:
+
+- Never hardcode credentials.
+- Never print or log connection strings.
+- Never commit `.env.local` or real secrets.
+- Use the correct environment's `DATABASE_URL` when applying migrations.
+
+## Approved tools / commands
+
+### Install / setup
+
+- `npm install` (installs dependencies)
+- Drizzle packages already configured: `drizzle-orm` (dependency), `drizzle-kit` (devDependency)
+
+### Generate a migration (SQL)
+
+Use generation only. **Do not use `drizzle-kit push`.**
+
+```powershell
+# Preferred (explicit config)
+npm run db:generate -- --name <descriptive_name>
+
+# Equivalent
+npx drizzle-kit generate --config=drizzle.config.ts --name <descriptive_name>
+```
+
+Notes:
+
+- Migration filenames follow Drizzle's generated timestamp/ordering convention.
+- Review the generated SQL before applying.
+- If there are no schema changes, Drizzle may report no changes / produce no migration. Do not create fake migrations.
+
+### Inspect / review generated SQL
+
+```powershell
+# List generated migration files
+Get-ChildItem drizzle -Recurse
+
+# Review a specific SQL migration
+Get-Content drizzle/<migration_file>.sql
+```
+
+Also review Drizzle metadata under `drizzle/meta/` (journal/snapshots) when generated. Do not manually invent journal entries or snapshots.
+
+### Check migration status/history (configured command; do not guess)
+
+```powershell
+# Requires DATABASE_URL for the target environment
+npm run db:status
+```
+
+This uses Drizzle Kit's migration status/check command against the configured DB. Run only against the intended environment.
+
+### Apply migrations (configured command; DO NOT run without explicit approval)
+
+```powershell
+# Requires DATABASE_URL for the target environment
+npm run db:migrate
+```
+
+This applies Drizzle migrations from `drizzle/` to the target database. **Never run against QA/UAT/PROD without explicit authorization and environment confirmation.**
+
+## Migration workflow (required)
+
+1. **Plan** the schema change (small, reviewed task; update docs as needed).
+2. **Edit schema** in `src/lib/db/schema.ts` (or approved schema modules).
+3. **Generate** migration SQL with `npm run db:generate -- --name <name>`.
+4. **Review** generated SQL and metadata (`drizzle/` + `drizzle/meta/`).
+5. **Record** the migration in `docs/migrations/README.md` (or a new history entry file) with status `generated/reviewed`.
+6. **Apply to DEV only** after explicit approval, using DEV `DATABASE_URL`.
+7. **Verify** app behavior and DB state.
+8. **Promote the same reviewed SQL migration files** to QA/UAT/PROD (no regeneration per environment).
+9. **Update docs** (`PROJECT_CONTEXT.md`, and history) with actual results.
+
+## Governance rules (must follow)
+
+- Generate migrations; **never use `drizzle-kit push`** for this project.
+- Every schema change must have a reviewed SQL migration.
+- Never silently edit an already-applied migration.
+- An unapplied migration may be corrected or removed **after review** (and before apply), then regenerated if needed.
+- An applied migration must be corrected through a **new forward migration**, except where a formally approved recovery procedure requires restoration.
+- Do not assume Drizzle provides automatic rollback. Rollback/recovery is manual and must be planned.
+- Promote the same reviewed SQL migration files from DEV to QA, UAT, and PROD. **Do not regenerate migrations independently for each environment.**
+- Use the appropriate environment's `DATABASE_URL` when applying migrations.
+- Never run production migrations from a local development environment without explicit authorization.
+- Keep database credentials out of Git and documentation.
+
+## Failed migration handling
+
+If a migration fails:
+
+1. **Stop** further apply attempts.
+2. Capture the exact error and the migration name (no secrets).
+3. Inspect DB state and Drizzle migration history tables/status.
+4. Determine whether partial changes were applied.
+5. **Do not delete applied migration history** to "fix" the problem.
+6. Preferred recovery: create a new forward corrective migration after review.
+7. If manual DB repair is required, document every step and get explicit approval before running it.
+
+## Rollback / recovery strategy (manual)
+
+Drizzle Kit migrations are forward SQL migrations; **automatic rollback is not assumed**.
+
+Safe recovery options (choose based on review):
+
+- **Forward fix (preferred):** add a new migration that reverses/corrects the change.
+- **Restore from backup/snapshot (environment-approved):** use platform backup/restore procedures for DEV/QA/UAT/PROD as appropriate.
+- **Manual SQL recovery (high risk):** only with explicit approval, reviewed script, and full record in migration history.
+
+Never "simulate rollback" by deleting an already-applied migration file or metadata.
+
+## Environment promotion rules (DEV -> QA -> UAT -> PROD)
+
+- **DEV:** generate/review/apply first. Verify.
+- **QA:** apply the same reviewed migration files with QA `DATABASE_URL`.
+- **UAT:** apply the same reviewed migration files with UAT `DATABASE_URL` after QA verification.
+- **PROD:** apply the same reviewed migration files with PROD `DATABASE_URL` only after explicit authorization, backup/readiness checks, and approved deployment window.
+
+For every promotion:
+
+- Confirm target environment and `DATABASE_URL` source.
+- Confirm migration file list/order.
+- Confirm backup/restore path (especially UAT/PROD).
+- Record application date/status in `docs/migrations/`.
+
+## History log format (`docs/migrations/`)
+
+For each migration, add a row/entry with: migration ID/filename, timestamp, description, reason/requirement IDs, schema files changed, generated migration files, reviewed by/date, applied to DEV/QA/UAT/PROD (date/time, result), rollback/corrective migration reference, notes/incidents. Do not duplicate full generated SQL there. Never delete history entries; record corrections and failures.
+
+## Current per-environment migration status
+
+| Migration | DEV | QA | UAT | PROD |
+| --- | --- | --- | --- | --- |
+| `0000_request_logs` | Applied 2026-12-12, verified | Not applied | Not applied | Not applied |
+| `0001_models` | Applied 2026-12-14, verified | Not applied | Not applied | Not applied |
+| `0002_models_provider_model_unique` | Applied 2026-12-16, verified | Not applied | Not applied | Not applied |
+
+- Approved pricing seed (`scripts/seed-models.mjs`): executed in DEV only (2026-12-14 insert path, 2026-12-15 update path); 2 pricing rows verified. Not executed in QA/UAT/PROD.
+- Code on `qa`, `uat` or `prod` does not mean those databases are migrated; each environment needs separate explicit approval before any migration is applied.
+- Detailed dates, hashes and verification notes: `docs/migrations/README.md` and the per-migration files in `docs/migrations/`.
