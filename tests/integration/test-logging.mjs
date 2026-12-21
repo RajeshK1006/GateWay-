@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 import {
   calculateCostInr,
   parseUsdToInr,
-} from "./src/lib/gateway/cost.ts";
+} from "../../src/lib/gateway/cost.ts";
 import {
   assertRejectedLog,
   countLogs,
@@ -16,7 +16,7 @@ import {
   waitForLogs,
   waitForNoLog,
   wrongPasswordDatabaseUrl,
-} from "./test-logs-helpers.mjs";
+} from "../helpers/test-logs-helpers.mjs";
 
 const logFailureMarker =
   "[request-logging] failed to write request_logs row";

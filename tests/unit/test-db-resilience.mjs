@@ -4,7 +4,7 @@ import { NeonDbError } from "@neondatabase/serverless";
 import {
   describeDbError,
   withDbRetry,
-} from "./src/lib/db/errors.ts";
+} from "../../src/lib/db/errors.ts";
 
 function withCode(error, code) {
   return Object.assign(error, { code });

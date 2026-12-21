@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { sql } from "./test-logs-helpers.mjs";
+import { sql } from "../helpers/test-logs-helpers.mjs";
 
 const CONSTRAINT_NAME = "models_provider_model_name_unique";
 const EXPECTED_CONSTRAINT_DEFINITION =

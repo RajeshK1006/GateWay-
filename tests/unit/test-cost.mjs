@@ -4,7 +4,7 @@ import {
   calculateCostInr,
   formatCostInr,
   parseUsdToInr,
-} from "./src/lib/gateway/cost.ts";
+} from "../../src/lib/gateway/cost.ts";
 
 const PRICING = {
   inputUsdPerM: "0.075000",
