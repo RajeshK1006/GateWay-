@@ -17,7 +17,7 @@ import {
   parseRequestLogFilters,
   toIstStartOfDay,
   toIstStartOfNextDay,
-} from "./src/lib/logs/filters.ts";
+} from "../../src/lib/logs/filters.ts";
 import {
   assertNoSecrets,
   fetchLogsPage,
@@ -26,7 +26,7 @@ import {
   runId,
   sql,
   startNextServer,
-} from "./test-logs-helpers.mjs";
+} from "../helpers/test-logs-helpers.mjs";
 
 function formatIstDate(date) {
   // en-CA formats as YYYY-MM-DD, matching the date inputs.

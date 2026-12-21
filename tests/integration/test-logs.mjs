@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { formatCostInr } from "./src/lib/gateway/cost.ts";
+import { formatCostInr } from "../../src/lib/gateway/cost.ts";
 import {
   assertNoSecrets,
   assertPageShell,
@@ -10,7 +10,7 @@ import {
   readLogSummary,
   startNextServer,
   wrongPasswordDatabaseUrl,
-} from "./test-logs-helpers.mjs";
+} from "../helpers/test-logs-helpers.mjs";
 
 describe(
   "request logs page (read-only, DEV database)",

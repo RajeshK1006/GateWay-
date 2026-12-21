@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 import {
   calculateCostInr,
   parseUsdToInr,
-} from "./src/lib/gateway/cost.ts";
+} from "../../src/lib/gateway/cost.ts";
 import {
   assertRejectedLog,
   countLogs,
@@ -15,7 +15,7 @@ import {
   startNextServer,
   waitForLog,
   waitForNoLog,
-} from "./test-logs-helpers.mjs";
+} from "../helpers/test-logs-helpers.mjs";
 
 const MODEL_20B = "openai/gpt-oss-20b";
 const MODEL_120B = "openai/gpt-oss-120b";

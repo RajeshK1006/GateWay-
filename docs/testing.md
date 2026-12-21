@@ -8,7 +8,7 @@ These rules are permanent. They apply to every future change unless I explicitly
 2. When modifying a component that already has a test file, update that same test file to cover the modified behaviour. Do not create a duplicate test file unnecessarily.
 3. When modifying a component that has no test file, create a dedicated test file.
 4. Tests must verify actual behaviour, including success, validation, edge and failure cases where appropriate. Do not merely assert file existence or component rendering.
-5. Organize automated tests by feature area with one concern per file, and reuse the shared helpers in `test-logs-helpers.mjs`. Do not duplicate test infrastructure.
+5. Organize automated tests by feature area with one concern per file, and reuse the shared helpers in `tests/helpers/test-logs-helpers.mjs`. Do not duplicate test infrastructure.
 6. For UI changes and any change that can affect runtime behaviour, use Playwright browser automation in addition to manual testing. Playwright must launch the actual application in a browser and exercise the important user workflows and interactions, verify desktop and mobile layouts where relevant, and fail on browser console errors, uncaught JavaScript exceptions/page errors and failed network requests.
 7. Manual browser testing is also mandatory. Playwright does not replace manual verification of visual appearance, responsiveness and usability.
 8. Run the relevant automated tests after every change and the related regression tests where applicable.
@@ -22,30 +22,36 @@ The final report for every task must include the items listed under "Report cont
 ## Repository testing setup
 
 - Existing automated suites use the Node.js built-in `node:test` runner and the npm scripts below. Do not add Vitest, Jest or any other test framework without approval.
-- `npm run test:logs` runs `test-logs.mjs` and `test-log-filters.mjs` sequentially with `--test-concurrency=1`.
+- Folder convention:
+  - `tests/unit/` — pure unit tests with no server or database.
+  - `tests/integration/` — tests that need a running server, database or other integration infrastructure.
+  - `tests/helpers/` — shared helper modules; import them and never duplicate their code.
+  - `e2e/` — Playwright specs.
+  - New tests go in the folder matching their type (`tests/unit/` for pure tests, `tests/integration/` for server/DB tests) and get an npm script in `package.json`.
+- `npm run test:logs` runs `tests/integration/test-logs.mjs` and `tests/integration/test-log-filters.mjs` sequentially with `--test-concurrency=1`.
 - Tests that touch Neon DEV must be read-only unless I explicitly approve creating and cleaning up test data. The Playwright smoke journeys stay read-only: they never POST to `/api/v1/chat/completions`.
-- `test.mjs` is a manual local test script (OpenAI SDK against a running server), not a CI suite.
+- `scripts/try-gateway.mjs` is a manual local test script (OpenAI SDK against a running server), not a CI suite.
 - **Playwright status (2026-12-12): installed and configured.** `@playwright/test@1.66.0` is a devDependency and Chromium is the only installed browser. The suite is `e2e/smoke.spec.ts`. Do not add other browsers, testing frameworks or CI workflow without explicit approval.
-- The existing `test-errors.mjs` headless-Chrome/CDP harness predates the Playwright policy and must not be extended. New UI/runtime work must use Playwright.
+- The existing `tests/integration/test-errors.mjs` headless-Chrome/CDP harness predates the Playwright policy and must not be extended. New UI/runtime work must use Playwright.
 
 ## Test file map
 
 | File | Covers |
 | --- | --- |
-| `test-logging.mjs` | Gateway request logging (GW-08/GW-10): live Groq success, invalid JSON/body, missing usage, provider errors, network failure, tags, privacy, missing DB, insert failure; priced/unpriced cost paths. |
-| `test-routing.mjs` | GW-05 provider-prefixed model routing, `model_not_found` (400), `model_lookup_unavailable` (503) and routed request logging, using the local stub provider and read-only DEV queries. |
-| `test-db-resilience.mjs` | Pure unit tests (no database) for `describeDbError` (timeout, network, auth, query/constraint, unknown, secret redaction) and `withDbRetry` (one retry for transient errors, give up after two attempts, no retry for non-transient errors). |
-| `test-cost.mjs` | Pure unit tests for GW-09 cost calculation: 6-decimal storage, half-up rounding, display rounding to 4 decimals, rate validation, fallbacks. |
-| `test-logs.mjs` | `/logs` page shell, table, pagination, invalid page and database-failure states (DB-02). |
-| `test-log-filters.mjs` | `/logs` filter URL rules and filter behaviour (DB-03): model/status/search/date filters, IST boundaries, pagination preservation. |
-| `test-logs-helpers.mjs` | Shared server lifecycle, HTTP fetch, read-only DEV database and assertion helpers. Import from it; never duplicate its code. |
-| `test-models.mjs` | GW-09 model pricing unique constraint (and backing index) verification against DEV using read-only catalog queries; requires `DATABASE_URL` via `npm run test:models`. |
-| `test-errors.mjs` | Branded 404 and error-boundary experience (existing headless-Chrome/CDP harness; predates the Playwright requirement). |
+| `tests/integration/test-logging.mjs` | Gateway request logging (GW-08/GW-10): live Groq success, invalid JSON/body, missing usage, provider errors, network failure, tags, privacy, missing DB, insert failure; priced/unpriced cost paths. |
+| `tests/integration/test-routing.mjs` | GW-05 provider-prefixed model routing, `model_not_found` (400), `model_lookup_unavailable` (503) and routed request logging, using the local stub provider and read-only DEV queries. |
+| `tests/unit/test-db-resilience.mjs` | Pure unit tests (no database) for `describeDbError` (timeout, network, auth, query/constraint, unknown, secret redaction) and `withDbRetry` (one retry for transient errors, give up after two attempts, no retry for non-transient errors). |
+| `tests/unit/test-cost.mjs` | Pure unit tests for GW-09 cost calculation: 6-decimal storage, half-up rounding, display rounding to 4 decimals, rate validation, fallbacks. |
+| `tests/integration/test-logs.mjs` | `/logs` page shell, table, pagination, invalid page and database-failure states (DB-02). |
+| `tests/integration/test-log-filters.mjs` | `/logs` filter URL rules and filter behaviour (DB-03): model/status/search/date filters, IST boundaries, pagination preservation. |
+| `tests/helpers/test-logs-helpers.mjs` | Shared server lifecycle, HTTP fetch, read-only DEV database and assertion helpers. Import from it; never duplicate its code. |
+| `tests/integration/test-models.mjs` | GW-09 model pricing unique constraint (and backing index) verification against DEV using read-only catalog queries; requires `DATABASE_URL` via `npm run test:models`. |
+| `tests/integration/test-errors.mjs` | Branded 404 and error-boundary experience (existing headless-Chrome/CDP harness; predates the Playwright requirement). |
 | `e2e/smoke.spec.ts` | Playwright smoke journeys: home page and primary navigation, `/logs` filter apply/clear, intentional 404 verified by HTTP status, Cost column format. |
 
 ## npm scripts
 
-`npm run test:logging`, `npm run test:routing`, `npm run test:db-resilience`, `npm run test:cost`, `npm run test:logs` (runs `test-logs.mjs` then `test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:models`, `npm run test:errors`, `npm run test:e2e`, `npm run test:e2e:headed`, `npm run test:e2e:ui`, `npm run test:e2e:report`.
+`npm run test:logging`, `npm run test:routing`, `npm run test:db-resilience`, `npm run test:cost`, `npm run test:logs` (runs `tests/integration/test-logs.mjs` then `tests/integration/test-log-filters.mjs` sequentially), `npm run test:log-filters` (filter file only), `npm run test:models`, `npm run test:errors`, `npm run test:e2e`, `npm run test:e2e:headed`, `npm run test:e2e:ui`, `npm run test:e2e:report`.
 
 ## Playwright rules
 

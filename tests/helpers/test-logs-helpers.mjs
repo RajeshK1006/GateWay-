@@ -15,7 +15,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { neon } from "@neondatabase/serverless";
 
-export const projectRoot = path.dirname(fileURLToPath(import.meta.url));
+export const projectRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
 export const nextBin = path.join(
   projectRoot,
   "node_modules",
