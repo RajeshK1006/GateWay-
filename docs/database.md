@@ -38,11 +38,18 @@ Apply these rules whenever creating or altering database tables, in every enviro
 Approved exceptions (data correctness, not performance) are recorded here; do not extend them to other columns or use them as precedent.
 
 - `models(provider, model_name)` has a unique constraint (enforced by a unique index, `NULLS NOT DISTINCT` since migration `0002`) to prevent duplicate pricing rows for the same provider/model pair. This is an explicit exception to the "no secondary indexes just in case" rule.
-- `users.clerk_user_id` has a unique constraint (S6b, migration `0003_users`) so concurrent first visits cannot create two users/orgs for the same Clerk user.
+- `users.clerk_user_id` has a unique constraint (S6b, migration `0003_users`, applied in DEV 2026-12-22) so concurrent first visits cannot create two users/orgs for the same Clerk user.
 - `memberships(org_id, user_id)` has a unique constraint (S6c, migration `0005_orgs_memberships`) so a person has at most one membership per org.
 - `api_keys.key_hash` has a unique constraint (S8, migration `0007_api_keys`) so gateway key lookup by hash always returns at most one row. Approved 2026-12-22; confirm again before generating the S8 migration.
 
 These constraints exist for data correctness, not query performance; do not extend them as precedent to other columns.
+
+### Current tables and audit foreign keys (DEV)
+
+- `users` (migration `0003_users`): `id` `bigint` identity primary key (`NOT NULL`); nullable `clerk_user_id`, `email`, `name`; audit columns `created_by` (`bigint`), `created_at` (`timestamptz` default `now()`), `updated_by` (`bigint`), `updated_at` (`timestamptz` default `now()`). Unique constraint `users_clerk_user_id_unique` on `clerk_user_id` (approved data-correctness exception). No other constraints or indexes.
+- Audit-column FKs (migration `0004_audit_user_fks`): `created_by` and `updated_by` on `users`, `models` and `request_logs` reference `users.id` with `ON DELETE SET NULL` and `ON UPDATE NO ACTION` (six foreign keys, named `<table>_<column>_users_id_fk`).
+- No indexes were added on the audit FK columns. PostgreSQL does not automatically index foreign-key columns, so deleting a user scans `request_logs` (and the other referencing tables). Accepted for now; revisit with real data if delete performance matters.
+- First-visit user provisioning inserts `users` rows with `created_by`/`updated_by` NULL and does not sync `email`/`name` on later visits (insert only); recorded as a current limitation.
 
 ## Required environment variables
 
@@ -184,8 +191,10 @@ For each migration, add a row/entry with: migration ID/filename, timestamp, desc
 | `0000_request_logs` | Applied 2026-12-12, verified | Not applied | Not applied | Not applied |
 | `0001_models` | Applied 2026-12-14, verified | Not applied | Not applied | Not applied |
 | `0002_models_provider_model_unique` | Applied 2026-12-16, verified | Not applied | Not applied | Not applied |
+| `0003_users` | Applied 2026-12-22, verified | Not applied | Not applied | Not applied |
+| `0004_audit_user_fks` | Applied 2026-12-22, verified | Not applied | Not applied | Not applied |
 
-Planned Week 2 migrations (not generated or applied yet): `0003_users` and `0004_audit_user_fks` (S6b), `0005_orgs_memberships` (S6c), `0006_teams` (S7), `0007_api_keys` (S8). S6a adds no migration.
+Planned Week 2 migrations (not generated or applied yet): `0005_orgs_memberships` (S6c), `0006_teams` (S7), `0007_api_keys` (S8). `0003_users` and `0004_audit_user_fks` (S6b) are applied in DEV only; S6a added no migration.
 
 - Approved pricing seed (`scripts/seed-models.mjs`): executed in DEV only (2026-12-14 insert path, 2026-12-15 update path); 2 pricing rows verified. Not executed in QA/UAT/PROD.
 - Code on `qa`, `uat` or `prod` does not mean those databases are migrated; each environment needs separate explicit approval before any migration is applied.

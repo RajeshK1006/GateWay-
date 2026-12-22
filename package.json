@@ -22,7 +22,8 @@
     "test:e2e:report": "playwright show-report",
     "test:cost": "node --test tests/unit/test-cost.mjs",
     "test:db-resilience": "node --test tests/unit/test-db-resilience.mjs",
-    "test:models": "node --env-file=.env.local --test tests/integration/test-models.mjs"
+    "test:models": "node --env-file=.env.local --test tests/integration/test-models.mjs",
+    "test:users": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-users.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.3",

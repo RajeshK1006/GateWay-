@@ -101,7 +101,7 @@ function EmptyState({
   );
 }
 
-function ErrorState() {
+export function ErrorState() {
   return (
     <StatePanel
       title="Request logs are temporarily unavailable"

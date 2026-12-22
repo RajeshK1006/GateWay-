@@ -115,13 +115,31 @@ async function initializeSession() {
     );
   }
 
+  const primaryEmail =
+    user.emailAddresses?.find(
+      (address) => address.id === user.primaryEmailAddressId,
+    )?.emailAddress ??
+    user.emailAddresses?.[0]?.emailAddress ??
+    null;
+
   return {
     client,
     sessionId: session.id,
     userId: user.id,
+    email: primaryEmail,
     token: null,
     tokenExpiresAt: 0,
   };
+}
+
+/**
+ * Returns the Clerk E2E test user's id and primary email for assertions that
+ * compare provisioned `users` rows with Clerk's server-side record.
+ */
+export async function getClerkTestUser() {
+  const state = await getSessionState();
+
+  return { id: state.userId, email: state.email };
 }
 
 async function getSessionState() {

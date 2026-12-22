@@ -51,8 +51,9 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 - **Logging:** `after()` runs post-response (users never wait); best-effort (lazy DB, skip without `DATABASE_URL`, never fails request); metadata only (no content/headers/keys/IPs), `org_id`/`team_id`/`key_id` NULL until auth.
 - **Database:** Neon HTTP Drizzle driver; `openai` devDependency for `scripts/try-gateway.mjs` only; `.env.example` placeholders only.
 - **Auth (decided 2026-12-22):** Clerk development instance for dashboard sign-in/sign-up; orgs, memberships and roles live in our own Neon tables (`orgs`, `memberships`), not Clerk Organizations. Our user/org rows are created just-in-time on first visit; no Clerk webhooks. `users.id` is bigint identity, `orgs.id`/`teams.id`/`api_keys.id` are uuid. Clerk is used only by people using the dashboard: `/api/v1/*` stays public to Clerk and the gateway never calls Clerk.
-- **Auth wiring (S6a):** Next.js 16 `src/proxy.ts` uses `clerkMiddleware`; the protected/public list lives once in `src/lib/auth/routes.ts` (protected `/logs`, `/teams`, `/keys`; public `/`, `/sign-in`, `/sign-up`, `/api/v1/*`). `/logs` re-checks `auth()` in server code. `/sign-in` and `/sign-up` use Clerk components styled with the neutral dark/Geist appearance tokens. S6a is wiring only: no DB tables, no user/org provisioning and `users`/audit FKs arrive in S6b, org/membership provisioning in S6c.
-- **Audit-column FKs (decided 2026-12-22):** when `users` exists (S6b), add `created_by`/`updated_by` → `users.id` FKs on **all** tables, including existing `models` and `request_logs`, through new forward migration `0004_audit_user_fks`.
+- **Auth wiring (S6a):** Next.js 16 `src/proxy.ts` uses `clerkMiddleware`; the protected/public list lives once in `src/lib/auth/routes.ts` (protected `/logs`, `/teams`, `/keys`; public `/`, `/sign-in`, `/sign-up`, `/api/v1/*`). `/logs` re-checks server auth in server code. `/sign-in` and `/sign-up` use Clerk components styled with the neutral dark/Geist appearance tokens. S6a is wiring only: no DB tables or user/org provisioning.
+- **First-visit user row (S6b):** `getCurrentUser()` uses Clerk server `auth()` + `currentUser()` and is wrapped in React `cache()` (called only inside Suspense/dynamic server code with `cacheComponents`). `getOrCreateUser()` selects by `clerk_user_id`, inserts with `ON CONFLICT (clerk_user_id) DO NOTHING RETURNING`, and re-selects if another request won the race; all queries use `withDbRetry`. Email and name are insert-only (not synced on later visits) and `created_by`/`updated_by` stay NULL for self-created rows. `/logs` redirects to sign-in if signed out and renders the generic error state if provisioning fails (logging a safe `describeDbError` reason); org/membership provisioning arrives in S6c.
+- **Audit-column FKs (decided 2026-12-22, applied in DEV):** `created_by`/`updated_by` → `users.id` FKs exist on **all** tables (`users` self-reference, `models`, `request_logs`) with `ON DELETE SET NULL` and `ON UPDATE NO ACTION`, added by forward migration `0004_audit_user_fks`. No indexes were added on the FK columns: PostgreSQL does not auto-index them, so deleting a user scans `request_logs`; accepted for now, revisit with real data.
 - **Approved unique exceptions (decided 2026-12-22):** `users.clerk_user_id`, `memberships(org_id, user_id)` and `api_keys.key_hash` (confirm `api_keys.key_hash` again in S8), joining existing `models(provider, model_name)`. All are data-correctness constraints, not performance indexes.
 - **New dependencies (approved 2026-12-22):** `@clerk/nextjs` (dependency, installed in S6a), `@clerk/testing` (devDependency, installed in S6a), `zod` (approved for the slice that first uses it; not installed in S6a).
 - **Models:** BIGINT identity PK, `provider`/`model_name`, `numeric(12,6)` prices, `bigint` audit user IDs (FK to `users.id` to be added in S6b via `0004_audit_user_fks`); unique `(provider, model_name)` `NULLS NOT DISTINCT` is approved data-correctness exception.
@@ -77,12 +78,13 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 | `src/app/sign-up/[...sign-up]/page.tsx` | Clerk `<SignUp>` page (`/sign-up`, metadata, Suspense fallback, redirects to `/logs`). |
 | `src/proxy.ts` | Next.js 16 proxy (`clerkMiddleware`): protects configured dashboard routes, leaves public routes and `/api/v1/*` untouched. |
 | `src/lib/auth/routes.ts` | Single source of truth for protected and public route rules and auth paths. |
+| `src/lib/auth/current-user.ts` | `getCurrentUser()` (React `cache()`): Clerk server `auth()`/`currentUser()`, returns null when signed out, calls `getOrCreateUser()` with Clerk's primary email and display name. |
 | `src/lib/auth/clerk-appearance.ts` | Clerk appearance mapped to neutral dark tokens, restrained blue accent and Geist fonts (no gradients/animations). |
 | `src/app/icon.svg` | Handcrafted SVG favicon (replaces `favicon.ico`). |
 | `src/app/error.tsx` | Route-level client error boundary (`retry` prop, generic copy, digest only). |
 | `src/app/global-error.tsx` | Root-level client error boundary: self-contained document, fonts, brand header, digest only. |
 | `src/app/not-found.tsx` | Branded 404 page (`noindex`, home and `/logs` actions). |
-| `src/app/logs/page.tsx` | `/logs` shell, metadata and `<Suspense>` wrapper; server `auth()` check redirects signed-out visitors to `/sign-in` before `LogsContent` loads. |
+| `src/app/logs/page.tsx` | `/logs` shell, metadata and `<Suspense>` wrapper; `AuthenticatedLogsContent` calls `getCurrentUser()` (first-visit user provisioning), redirects signed-out visitors to `/sign-in` and shows the generic error state on provisioning failure. |
 | `src/app/logs/logs-content.tsx` | Awaits `searchParams`, validates filters, queries DB, renders filter bar, active-filter summary, table, empty/error/pagination states. |
 | `src/app/logs/logs-filters.tsx` | Client filter bar: search, model/status selects, IST date inputs, Apply/Clear, pending state. |
 | `src/app/logs/request-logs-table.tsx` | Presentational shadcn table: IST timestamps, status badges, aligned numeric/tabular cells, INR Cost column. |
@@ -98,9 +100,10 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 | `src/components/ui/table.tsx` | shadcn Table primitive (`type-table` bases, container props). |
 | `src/lib/utils.ts` | Re-exports the shadcn `cn` helper. |
 | `src/lib/db/index.ts` | Lazy Drizzle + `@neondatabase/serverless` HTTP client from `DATABASE_URL`. |
-| `src/lib/db/schema.ts` | Drizzle tables and indexes: `models`, `request_logs`. |
+| `src/lib/db/schema.ts` | Drizzle tables and constraints: `users`, `models`, `request_logs`. |
 | `src/lib/db/errors.ts` | `describeDbError()` (fixed categories + safe code) and `withDbRetry()` (one retry on timeout/network only). |
 | `src/lib/db/models.ts` | `findModel`, `listModelIds` (GW-05 routing) and `getModelPricing` (GW-09). |
+| `src/lib/db/users.ts` | `getOrCreateUser()`: find-or-insert a user by Clerk user id, race-safe via the unique constraint and `ON CONFLICT DO NOTHING`, with `withDbRetry`. |
 | `src/lib/db/request-logs.ts` | Paginated filtered `/logs` read query, page validation, distinct filter options. |
 | `src/lib/gateway/providers.ts` | Plain provider map: chat-completions URL (+ test override env var) and key env var name. |
 | `src/lib/gateway/cost.ts` | Exact BigInt INR cost calculation (6-decimal storage), `parseUsdToInr`, display rounding to 4 decimals. |
@@ -111,7 +114,8 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 | `e2e/smoke.spec.ts` | Playwright smoke journeys (run signed in via stored state): home/navigation, `/logs` filter apply/clear, intentional 404, Cost column format. |
 | `e2e/auth.spec.ts` | Playwright auth journeys: signed-out `/logs` redirect, signed-out `/sign-in` render, signed-in header with `Request logs` + user menu; desktop and mobile. |
 | `tests/integration/test-auth.mjs` | AU-01 route rules (pure) and signed-out `/logs`, public pages and public gateway POST against the real Next.js app + Clerk proxy. |
-| `tests/helpers/clerk-test-session.mjs` | One shared backend-API Clerk session per Node test run, cached Bearer token with expiry refresh, revoke cleanup; fails clearly on missing env/unreachable Clerk. |
+| `tests/integration/test-users.mjs` | AU-01 S6b: users catalog (columns, unique constraint, six audit FKs, migration rows), first-visit/repeat-visit user row, concurrent race, DB-function conflict path, and provisioning failure state. |
+| `tests/helpers/clerk-test-session.mjs` | One shared backend-API Clerk session per Node test run, cached Bearer token with expiry refresh, test user id/email lookup, revoke cleanup; fails clearly on missing env/unreachable Clerk. |
 | `scripts/verify-db.mjs` | DEV connectivity check (`SELECT 1`), safe output. |
 | `scripts/seed-models.mjs` | Repeatable seed for the two approved Groq model prices. |
 
@@ -125,20 +129,20 @@ Implemented tables (see `src/lib/db/schema.ts`):
 
 | Table | Columns |
 | --- | --- |
-| `models` | id (BIGINT identity PK), provider, model_name, input_usd_per_m (`numeric(12,6)`), output_usd_per_m (`numeric(12,6)`), created_by, created_at, updated_by, updated_at. Unique `NULLS NOT DISTINCT` constraint on `(provider, model_name)` (approved exception). |
-| `request_logs` | id (BIGINT identity PK), org_id, team_id, key_id (UUID, NULL until auth), model, provider, prompt_tokens, completion_tokens, cost_inr (`numeric(12,6)`), latency_ms, status, user_tag, feature_tag, created_by, created_at, updated_by, updated_at. Indexes: `(org_id, created_at desc)` and `(org_id, team_id, created_at desc)`. |
+| `users` | id (BIGINT identity PK, NOT NULL), clerk_user_id (unique exception), email, name, created_by, created_at, updated_by, updated_at. Audit FKs `created_by`/`updated_by` → `users.id` (self-reference). |
+| `models` | id (BIGINT identity PK), provider, model_name, input_usd_per_m (`numeric(12,6)`), output_usd_per_m (`numeric(12,6)`), created_by, created_at, updated_by, updated_at. Unique `NULLS NOT DISTINCT` constraint on `(provider, model_name)` (approved exception). Audit FKs `created_by`/`updated_by` → `users.id`. |
+| `request_logs` | id (BIGINT identity PK), org_id, team_id, key_id (UUID, NULL until auth), model, provider, prompt_tokens, completion_tokens, cost_inr (`numeric(12,6)`), latency_ms, status, user_tag, feature_tag, created_by, created_at, updated_by, updated_at. Indexes: `(org_id, created_at desc)` and `(org_id, team_id, created_at desc)`. Audit FKs `created_by`/`updated_by` → `users.id`. |
 
 Planned tables (from the PRD; not created yet):
 
 | Table | Columns |
 | --- | --- |
 | `orgs` | id, name, plan (`free`/`pro`), razorpay_subscription_id |
-| `users` | id (bigint identity PK), clerk_user_id (unique exception), email, name + audit columns |
 | `memberships` | org_id, user_id, role (`owner`/`team_lead`), team_id |
 | `teams` | id, org_id, name, monthly_budget_inr |
 | `api_keys` | id, org_id, team_id, key_hash (sha256, unique), prefix, rpm_limit, created_at, revoked_at |
 
-S6a added no tables or migrations. Planned Week 2 migrations (renumbered after the S6a/S6b/S6c split): `0003_users` and `0004_audit_user_fks` in S6b, `0005_orgs_memberships` in S6c, `0006_teams` in S7, `0007_api_keys` in S8. Schema rules and migration workflow: `docs/database.md`.
+Migrations `0003_users` and `0004_audit_user_fks` (S6b) are applied in DEV only. Planned Week 2 migrations: `0005_orgs_memberships` in S6c, `0006_teams` in S7, `0007_api_keys` in S8. Schema rules and migration workflow: `docs/database.md`.
 
 ## Auth (Clerk) — AU-01
 
@@ -146,7 +150,7 @@ S6a added no tables or migrations. Planned Week 2 migrations (renumbered after t
 - **Signed-out flow:** a request to `/logs` is redirected by the proxy to `/sign-in?redirect_url=<app>/logs`. `/logs` also calls server `auth()` inside its Suspense-wrapped dynamic content and redirects to `/sign-in` if somehow reached signed out, so it never renders logs on proxy trust alone.
 - **Sign-in / sign-up flow:** `/sign-in` and `/sign-up` render Clerk's components with `routing="path"`; successful auth redirects to `/logs`. Signing out returns to `/`. The header shows `Request logs` + the Clerk user menu when signed in, and a `Sign in` link when signed out.
 - **Gateway:** `POST /api/v1/chat/completions` is public to Clerk and never imports or calls Clerk. Programs authenticate with `gw_live_...` gateway keys (GW-02); the gateway does its own key check.
-- **Scope of S6a:** auth wiring, pages, header, route protection, `/logs` auth gate, tests and docs only. There is no `users`/`orgs`/`memberships` table yet; user row creation is S6b and org/membership first-visit provisioning is S6c. Until S10, `/logs` still shows all rows to any signed-in user.
+- **Scope of S6a/S6b:** S6a added auth wiring, pages, header, route protection, `/logs` auth gate, tests and docs. S6b adds the `users` table, audit FKs, first-visit user provisioning and `/logs` provisioning error handling. There is no `orgs`/`memberships` table yet; org/membership first-visit provisioning is S6c. Until S10, `/logs` still shows all rows to any signed-in user.
 - **Test authentication:** Node integration tests for `/logs` use one Clerk Backend API session per run and send short-lived session tokens as `Authorization: Bearer <token>` to the real proxy/server `auth()` (no browser, no bypass). Playwright signs in once in global setup through `@clerk/testing` and reuses the stored browser state; signed-out auth tests start with empty storage state. Missing env vars or unreachable Clerk fail the suites.
 
 ## Gateway contract

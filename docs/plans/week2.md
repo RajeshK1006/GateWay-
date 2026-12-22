@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** AU-01 (sign up / login, first login creates org) · TM-01 (teams + budgets) · KY-01 (keys: show once, list prefix only, revoke) · GW-02 (gateway key auth) · SD-01 (seed script)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev`. At the end of the week: promote `dev → main → qa → uat → prod`, then deploy.
-> **Status:** S6a implemented on `feature/au-01-clerk-auth` (PR into `dev` pending review); S6b/S6c re-split and §12 decisions confirmed 2026-12-22. Update this file's checklist as slices merge.
+> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b implemented on `feature/au-01-users` (PR into `dev` pending review); next is S6c. Update this file's checklist as slices merge.
 
 ---
 
@@ -295,6 +295,7 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### S6b — `users` table + audit FKs · `feature/au-01-users`
 
+- **Status:** done on `feature/au-01-users` (PR into `dev` pending review); `0003_users` and `0004_audit_user_fks` applied in DEV only.
 - **Delivers:** `users` table (`0003_users`, **unique `clerk_user_id`**); `0004_audit_user_fks` adding `created_by`/`updated_by` → `users.id` FKs to **all** tables including `models` and `request_logs`; a server `getCurrentUser()` helper creating the `users` row on first visit (race-safe via the unique constraint). No orgs yet.
 - **Done when:** a signed-in Clerk user gets exactly one `users` row; concurrent first visits still create one row; audit FKs exist on every table.
 
@@ -404,7 +405,7 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 ## 11. Week 2 definition of done
 
 - [ ] S6a: sign-up / sign-in work; `/logs` requires login; gateway still public
-- [ ] S6b: one `users` row per Clerk user; audit-column FKs on all tables
+- [x] S6b: one `users` row per Clerk user; audit-column FKs on all tables
 - [ ] S6c: first visit creates user + org + owner membership, exactly once
 - [ ] S7: teams with budgets, org-scoped
 - [ ] S8: keys generated (shown once), hashed, listed by prefix, revocable
