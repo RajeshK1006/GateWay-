@@ -22,6 +22,20 @@
       "when": 1797436062791,
       "tag": "0002_models_provider_model_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797962461941,
+      "tag": "0003_users",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797962476984,
+      "tag": "0004_audit_user_fks",
+      "breakpoints": true
     }
   ]
 }

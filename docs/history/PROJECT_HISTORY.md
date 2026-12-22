@@ -670,3 +670,10 @@ Also follow the permanent rule: **PROJECT_CONTEXT.md is the authoritative projec
 - Recorded §12 decisions and S6a/S6b/S6c split + `0003`–`0007` migration renumbering in docs (`architecture`, `database`, `testing`, `plans/week2`).
 - Verified: auth 6, db-resilience 9, cost 24, logging 12, routing 8, logs 26, log-filters 20, models 2, errors 3, e2e 12; lint, `tsc --noEmit`, build passed. Manual browser checks at 1440×1000 + Pixel 5 passed (sign-up test user deleted; clean console/network).
 - Limitation: `/logs` is signed-in only but still shows all rows until S10; no `users`/`orgs` provisioning yet (S6b/S6c). Next: merge S6a, then S6b.
+
+### 2026-12-22 - `feature/au-01-users`: S6b users table, first-visit user row and audit FKs (AU-01)
+- Added `users` table (`0003_users`, unique `users_clerk_user_id_unique`) and six `created_by`/`updated_by` → `users.id` FKs on `users`, `models`, `request_logs` (`0004_audit_user_fks`, `ON DELETE SET NULL`, `ON UPDATE NO ACTION`, no FK indexes); applied both to DEV only after explicit approval and verified catalog/history/counts.
+- Added `getOrCreateUser()` (select/insert `ON CONFLICT DO NOTHING`/re-select, `withDbRetry`), `getCurrentUser()` (Clerk `auth()`/`currentUser()`, React `cache()`), and `/logs` provisioning with generic error state and safe `describeDbError` log.
+- Added `tests/integration/test-users.mjs` + `npm run test:users` (9 tests: catalog, first visit, five-way race, repeat visit, DB-function conflict, bad-DB failure); updated `test-logs` failure-log expectation for provisioning.
+- Verified sequentially: users 9, auth 6, db-resilience 9, cost 24, logging 12, routing 8, logs 26, log-filters 20, models 2, errors 3, e2e 12; lint, `tsc --noEmit`, build passed; Playwright clean console/network.
+- Limitations: email/name insert-only (no sync on later visits); no FK indexes (user deletion scans `request_logs`); manual non-test-account sign-in not performed (no non-test Clerk credentials locally). Next: merge PR, then S6c (`orgs` + `memberships`, `0005_orgs_memberships`).

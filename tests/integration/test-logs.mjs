@@ -156,7 +156,7 @@ describe(
       assert.ok(
         server
           .getLogs()
-          .includes("[logs] failed to load request logs (auth"),
+          .includes("[logs] failed to provision user (auth"),
         "expected a safe database error reason in server logs",
       );
     });

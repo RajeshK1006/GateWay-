@@ -1,5 +1,6 @@
 ﻿import {
   bigint,
+  foreignKey,
   index,
   integer,
   numeric,
@@ -9,6 +10,47 @@
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
+
+/**
+ * Dashboard users, keyed by Clerk's user id.
+ *
+ * A unique constraint on clerk_user_id prevents concurrent first visits from
+ * creating two user rows. This is an approved data-correctness exception to
+ * the project's minimal-index rule. All non-primary-key columns remain
+ * nullable by project rule.
+ */
+export const users = pgTable(
+  "users",
+  {
+    id: bigint("id", { mode: "number" })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    clerkUserId: text("clerk_user_id"),
+    email: text("email"),
+    name: text("name"),
+    createdBy: bigint("created_by", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedBy: bigint("updated_by", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    unique("users_clerk_user_id_unique").on(table.clerkUserId),
+    foreignKey({
+      name: "users_created_by_users_id_fk",
+      columns: [table.createdBy],
+      foreignColumns: [table.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "users_updated_by_users_id_fk",
+      columns: [table.updatedBy],
+      foreignColumns: [table.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+  ],
+);
 
 /**
  * Model pricing records used by GW-09 cost calculation.
@@ -39,6 +81,20 @@ export const models = pgTable(
     unique("models_provider_model_name_unique")
       .on(table.provider, table.modelName)
       .nullsNotDistinct(),
+    foreignKey({
+      name: "models_created_by_users_id_fk",
+      columns: [table.createdBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "models_updated_by_users_id_fk",
+      columns: [table.updatedBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
   ],
 );
 
@@ -82,5 +138,19 @@ export const requestLogs = pgTable(
       table.teamId,
       table.createdAt.desc(),
     ),
+    foreignKey({
+      name: "request_logs_created_by_users_id_fk",
+      columns: [table.createdBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "request_logs_updated_by_users_id_fk",
+      columns: [table.updatedBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
   ],
 );

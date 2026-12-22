@@ -1,10 +1,11 @@
-import { auth } from "@clerk/nextjs/server";
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { SIGN_IN_PATH } from "@/lib/auth/routes";
-import { LogsContent } from "./logs-content";
+import { describeDbError } from "@/lib/db/errors";
+import { ErrorState, LogsContent } from "./logs-content";
 
 export const metadata: Metadata = {
   title: "Request logs",
@@ -67,10 +68,22 @@ async function AuthenticatedLogsContent({
   searchParams,
 }: Pick<PageProps<"/logs">, "searchParams">) {
   // Defense in depth: proxy.ts already redirects signed-out visitors, but the
-  // page must never load or render log data on proxy trust alone.
-  const { userId } = await auth();
+  // page must never load or render log data on proxy trust alone. This also
+  // creates the user's row on first visit.
+  let user;
+  try {
+    user = await getCurrentUser();
+  } catch (error) {
+    // Let Next.js handle redirects and PPR dynamic-render signals.
+    unstable_rethrow(error);
+    // Keep the message safe: no connection string, SQL, or credentials.
+    console.error(
+      `[logs] failed to provision user (${describeDbError(error)})`,
+    );
+    return <ErrorState />;
+  }
 
-  if (!userId) {
+  if (!user) {
     redirect(SIGN_IN_PATH);
   }
 
