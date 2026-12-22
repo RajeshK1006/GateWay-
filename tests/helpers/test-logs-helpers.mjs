@@ -400,14 +400,18 @@ export async function readPricing(provider, modelName) {
 }
 
 export async function fetchLogsPage(server, query = "") {
+  const { getClerkTestAuthHeaders } = await import(
+    "./clerk-test-session.mjs"
+  );
   let lastError;
 
   // Neon can occasionally take longer to answer the first request after an
   // idle period. GET is idempotent, so retry once on a client timeout.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
+      const authHeaders = await getClerkTestAuthHeaders();
       const response = await fetch(`${server.baseUrl}/logs${query}`, {
-        headers: { accept: "text/html" },
+        headers: { accept: "text/html", ...authHeaders },
         cache: "no-store",
         signal: AbortSignal.timeout(30000),
       });

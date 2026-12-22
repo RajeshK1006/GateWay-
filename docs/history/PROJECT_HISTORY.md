@@ -661,3 +661,12 @@ Also follow the permanent rule: **PROJECT_CONTEXT.md is the authoritative projec
 - `test-errors.mjs` still creates/deletes temporary `.test-errors-*` copies in the repo root; `e2e/` and `playwright.config.ts` unchanged.
 - Verified: db-resilience 9, cost 24, logging 12, routing 8, logs 26, log-filters 20, models 2, errors 3, e2e 6; lint, `tsc --noEmit`, build and `scripts/try-gateway.mjs` import passed.
 - Next: Week 2 slice S6a (Clerk auth + `users` table) after this PR merges.
+
+### 2026-12-22 - `feature/au-01-clerk-auth`: S6a Clerk auth wiring (AU-01)
+- Installed `@clerk/nextjs` and `@clerk/testing`; added Clerk dev-instance configuration, `/sign-in` + `/sign-up` pages with shared dark/Geist appearance, signed-in/out header states, and `/logs` server `auth()` check.
+- Added `src/proxy.ts` + centralized route rules: `/logs`, `/teams`, `/keys` protected; `/`, auth pages and `/api/v1/*` public; gateway never calls Clerk.
+- Node `/logs` tests reuse one backend-API Clerk session/token per run (header auth through real proxy/`auth()`, cached refresh, revoke cleanup, no browser); Playwright global setup signs in once and stores browser state; added `e2e/auth.spec.ts`.
+- Updated `test:errors` legacy harness for Clerk env and signed-out auth expectations; kept 3 tests passing. No DB tables/migrations in S6a.
+- Recorded §12 decisions and S6a/S6b/S6c split + `0003`–`0007` migration renumbering in docs (`architecture`, `database`, `testing`, `plans/week2`).
+- Verified: auth 6, db-resilience 9, cost 24, logging 12, routing 8, logs 26, log-filters 20, models 2, errors 3, e2e 12; lint, `tsc --noEmit`, build passed. Manual browser checks at 1440×1000 + Pixel 5 passed (sign-up test user deleted; clean console/network).
+- Limitation: `/logs` is signed-in only but still shows all rows until S10; no `users`/`orgs` provisioning yet (S6b/S6c). Next: merge S6a, then S6b.

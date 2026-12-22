@@ -26,9 +26,9 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 - Neon Postgres + Drizzle ORM (migrations via drizzle-kit)
 - Upstash Redis + @upstash/ratelimit
 - Providers: Groq and Gemini (free tiers, both OpenAI-compatible endpoints)
-- Auth: Auth.js or Clerk (undecided; ask me when we reach auth)
+- Auth: Clerk (development instance; dashboard only — see "Auth (Clerk)" below)
 - Razorpay in test mode for Free / Pro plans
-- Zod for request validation
+- Zod for request validation (approved; not installed yet — install in the slice that first needs it)
 - Automated tests use the Node.js built-in `node:test` runner (no Vitest/Jest); Playwright for end-to-end; GitHub Actions is planned for CI but not set up and needs explicit approval.
 
 ## Environment variables (names and purposes only)
@@ -39,21 +39,30 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 | `DATABASE_URL` | PostgreSQL (Neon) connection string for runtime logging, `/logs`, the connectivity check and Drizzle Kit commands. | Yes |
 | `USD_TO_INR` | Positive finite USD-to-INR rate used at log time to compute `cost_inr`; missing/invalid stores `0`. | No (value not committed) |
 | `GROQ_CHAT_COMPLETIONS_URL` | Optional test-only override of the upstream chat-completions URL. | No |
-| `GATEWAY_API_KEY` | Client-side key passed to the OpenAI SDK by `test.mjs`; not validated by the gateway yet. | No (local placeholder) |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk development-instance publishable key used by `<ClerkProvider>` and the Clerk browser bundle. | No (publishable) |
+| `CLERK_SECRET_KEY` | Clerk development-instance secret key used by `clerkMiddleware`, server `auth()` and the Backend API test session helper. | Yes |
+| `E2E_CLERK_USER_USERNAME` | Test-only identifier (email/username) of the dedicated Clerk E2E user; used by the Node `/logs` auth helper and Playwright global setup. | No (test-only) |
+| `E2E_CLERK_USER_PASSWORD` | Test-only password for the Clerk E2E user; used by Playwright global setup. | Yes (test-only) |
+| `GATEWAY_API_KEY` | Client-side key passed to the OpenAI SDK by `scripts/try-gateway.mjs`; not validated by the gateway yet. | No (local placeholder) |
 
 ## Key decisions
 
 - **Gateway:** App Router Route Handler + native `fetch`; passthrough via `arrayBuffer()` + `new Response()` keeps status/content-type; local failures use OpenAI errors.
 - **Logging:** `after()` runs post-response (users never wait); best-effort (lazy DB, skip without `DATABASE_URL`, never fails request); metadata only (no content/headers/keys/IPs), `org_id`/`team_id`/`key_id` NULL until auth.
-- **Database:** Neon HTTP Drizzle driver; `openai` devDependency for `test.mjs` only; `.env.example` placeholders only.
-- **Models:** BIGINT identity PK, `provider`/`model_name`, `numeric(12,6)` prices, `bigint` audit user IDs (FK to `users.id` deferred); unique `(provider, model_name)` `NULLS NOT DISTINCT` is approved data-correctness exception.
+- **Database:** Neon HTTP Drizzle driver; `openai` devDependency for `scripts/try-gateway.mjs` only; `.env.example` placeholders only.
+- **Auth (decided 2026-12-22):** Clerk development instance for dashboard sign-in/sign-up; orgs, memberships and roles live in our own Neon tables (`orgs`, `memberships`), not Clerk Organizations. Our user/org rows are created just-in-time on first visit; no Clerk webhooks. `users.id` is bigint identity, `orgs.id`/`teams.id`/`api_keys.id` are uuid. Clerk is used only by people using the dashboard: `/api/v1/*` stays public to Clerk and the gateway never calls Clerk.
+- **Auth wiring (S6a):** Next.js 16 `src/proxy.ts` uses `clerkMiddleware`; the protected/public list lives once in `src/lib/auth/routes.ts` (protected `/logs`, `/teams`, `/keys`; public `/`, `/sign-in`, `/sign-up`, `/api/v1/*`). `/logs` re-checks `auth()` in server code. `/sign-in` and `/sign-up` use Clerk components styled with the neutral dark/Geist appearance tokens. S6a is wiring only: no DB tables, no user/org provisioning and `users`/audit FKs arrive in S6b, org/membership provisioning in S6c.
+- **Audit-column FKs (decided 2026-12-22):** when `users` exists (S6b), add `created_by`/`updated_by` → `users.id` FKs on **all** tables, including existing `models` and `request_logs`, through new forward migration `0004_audit_user_fks`.
+- **Approved unique exceptions (decided 2026-12-22):** `users.clerk_user_id`, `memberships(org_id, user_id)` and `api_keys.key_hash` (confirm `api_keys.key_hash` again in S8), joining existing `models(provider, model_name)`. All are data-correctness constraints, not performance indexes.
+- **New dependencies (approved 2026-12-22):** `@clerk/nextjs` (dependency, installed in S6a), `@clerk/testing` (devDependency, installed in S6a), `zod` (approved for the slice that first uses it; not installed in S6a).
+- **Models:** BIGINT identity PK, `provider`/`model_name`, `numeric(12,6)` prices, `bigint` audit user IDs (FK to `users.id` to be added in S6b via `0004_audit_user_fks`); unique `(provider, model_name)` `NULLS NOT DISTINCT` is approved data-correctness exception.
 - **Cost:** exact BigInt math, half-up (6 stored, 4 displayed); `cost_inr` stored at log time, never recalculated; missing/invalid `USD_TO_INR` stores `0`.
 - **GW-05 routing:** split at first `/` only; exact `models` match; configured providers only; fail closed with 400 `model_not_found` / 503 `model_lookup_unavailable`, provider never called.
 - **DB resilience:** one retry after ~500 ms (timeout/network only) for model lookup/listing, `/logs` and log insert; `describeDbError` logs category/code only.
 - **Tests:** `node:test` instead of Vitest/Jest; shared helpers in `test-logs-helpers.mjs`.
 - **`/logs`:** server-rendered Suspense, 50-row offset pages (51-row probe), IST, shadcn table; pure URL filter module, distinct DB filter options, invalid filters ignored (reversed dates empty), filters kept when paging; 100-char escaped `ILIKE` search over `model`, `user_tag`, `feature_tag` only.
 - **UI:** dark-only neutral theme; handcrafted brand mark/favicon/nav; Next 16 `retry`; self-contained `global-error.tsx`; digest-only errors.
-- **Playwright:** two Chromium projects, own `next dev` on 3100 with guard; fixture fails on console/page errors, failed requests, unexpected 4xx/5xx.
+- **Playwright:** two Chromium projects, own `next dev` on `localhost:3100` with guard; global setup signs the dedicated E2E Clerk user in once through `@clerk/testing` and stores the browser state for all existing journeys; signed-out auth tests use an empty state; fixture fails on console/page errors, failed requests, unexpected 4xx/5xx.
 - **Git:** `dev` is the integration branch; promotions use merge commits, never squash.
 
 ## File map (actual `src/` tree)
@@ -61,19 +70,24 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 | File | Purpose |
 | --- | --- |
 | `src/app/api/v1/chat/completions/route.ts` | Gateway `POST` handler: JSON parse, body validation, `<provider>/<model_name>` routing via `models`, provider-key check, forward, upstream passthrough, one `after()` log per request. |
-| `src/app/layout.tsx` | Root layout: metadata template, dark viewport/theme colour, Geist Sans/Mono fonts, skip link, `SiteHeader`. |
-| `src/app/globals.css` | Tailwind 4 theme tokens: neutral dark palette, semantic status colours, centralized `type-*` typography utilities. |
+| `src/app/layout.tsx` | Root layout: metadata template, dark viewport/theme colour, Geist Sans/Mono fonts, skip link, `ClerkProvider` (appearance + auth URLs), `SiteHeader`. |
+| `src/app/globals.css` | Tailwind 4 theme tokens: neutral dark palette, semantic status colours, centralized `type-*` typography utilities; explicit cascade layer order so Clerk can sit in `@layer clerk`. |
 | `src/app/page.tsx` | Minimal branded landing page. |
+| `src/app/sign-in/[...sign-in]/page.tsx` | Clerk `<SignIn>` page (`/sign-in`, metadata, Suspense fallback, redirects to `/logs`). |
+| `src/app/sign-up/[...sign-up]/page.tsx` | Clerk `<SignUp>` page (`/sign-up`, metadata, Suspense fallback, redirects to `/logs`). |
+| `src/proxy.ts` | Next.js 16 proxy (`clerkMiddleware`): protects configured dashboard routes, leaves public routes and `/api/v1/*` untouched. |
+| `src/lib/auth/routes.ts` | Single source of truth for protected and public route rules and auth paths. |
+| `src/lib/auth/clerk-appearance.ts` | Clerk appearance mapped to neutral dark tokens, restrained blue accent and Geist fonts (no gradients/animations). |
 | `src/app/icon.svg` | Handcrafted SVG favicon (replaces `favicon.ico`). |
 | `src/app/error.tsx` | Route-level client error boundary (`retry` prop, generic copy, digest only). |
 | `src/app/global-error.tsx` | Root-level client error boundary: self-contained document, fonts, brand header, digest only. |
 | `src/app/not-found.tsx` | Branded 404 page (`noindex`, home and `/logs` actions). |
-| `src/app/logs/page.tsx` | `/logs` static shell, metadata and `<Suspense>` wrapper around `LogsContent`. |
+| `src/app/logs/page.tsx` | `/logs` shell, metadata and `<Suspense>` wrapper; server `auth()` check redirects signed-out visitors to `/sign-in` before `LogsContent` loads. |
 | `src/app/logs/logs-content.tsx` | Awaits `searchParams`, validates filters, queries DB, renders filter bar, active-filter summary, table, empty/error/pagination states. |
 | `src/app/logs/logs-filters.tsx` | Client filter bar: search, model/status selects, IST date inputs, Apply/Clear, pending state. |
 | `src/app/logs/request-logs-table.tsx` | Presentational shadcn table: IST timestamps, status badges, aligned numeric/tabular cells, INR Cost column. |
 | `src/components/brand-mark.tsx` | Handcrafted inline SVG brand mark. |
-| `src/components/site-header.tsx` | Sticky header: brand link and primary navigation. |
+| `src/components/site-header.tsx` | Sticky header: brand link; signed-in `NavLinks` + Clerk `UserButton`, signed-out `Sign in` link. |
 | `src/components/nav-links.tsx` | Client navigation with `usePathname` + `aria-current`. |
 | `src/components/ui/badge.tsx` | shadcn Badge primitive (`type-meta` base). |
 | `src/components/ui/button.tsx` | shadcn Button primitive (`type-control` base). |
@@ -92,7 +106,12 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 | `src/lib/gateway/cost.ts` | Exact BigInt INR cost calculation (6-decimal storage), `parseUsdToInr`, display rounding to 4 decimals. |
 | `src/lib/gateway/log.ts` | Metadata-only `request_logs` writer used inside `after()`; never throws. |
 | `src/lib/logs/filters.ts` | Pure URL filter validation, IST date bounds, safe filter-preserving href builder. |
-| `e2e/smoke.spec.ts` | Playwright smoke journeys: home/navigation, `/logs` filter apply/clear, intentional 404. |
+| `e2e/global-setup.ts` | `@clerk/testing` Playwright setup: verifies Clerk/E2E env, signs the E2E user in once and writes `test-results/.auth/clerk-user.json`. |
+| `e2e/auth-state.ts` | Shared path constant for the stored signed-in browser state. |
+| `e2e/smoke.spec.ts` | Playwright smoke journeys (run signed in via stored state): home/navigation, `/logs` filter apply/clear, intentional 404, Cost column format. |
+| `e2e/auth.spec.ts` | Playwright auth journeys: signed-out `/logs` redirect, signed-out `/sign-in` render, signed-in header with `Request logs` + user menu; desktop and mobile. |
+| `tests/integration/test-auth.mjs` | AU-01 route rules (pure) and signed-out `/logs`, public pages and public gateway POST against the real Next.js app + Clerk proxy. |
+| `tests/helpers/clerk-test-session.mjs` | One shared backend-API Clerk session per Node test run, cached Bearer token with expiry refresh, revoke cleanup; fails clearly on missing env/unreachable Clerk. |
 | `scripts/verify-db.mjs` | DEV connectivity check (`SELECT 1`), safe output. |
 | `scripts/seed-models.mjs` | Repeatable seed for the two approved Groq model prices. |
 
@@ -114,12 +133,21 @@ Planned tables (from the PRD; not created yet):
 | Table | Columns |
 | --- | --- |
 | `orgs` | id, name, plan (`free`/`pro`), razorpay_subscription_id |
-| `users` | id, email, name |
+| `users` | id (bigint identity PK), clerk_user_id (unique exception), email, name + audit columns |
 | `memberships` | org_id, user_id, role (`owner`/`team_lead`), team_id |
 | `teams` | id, org_id, name, monthly_budget_inr |
 | `api_keys` | id, org_id, team_id, key_hash (sha256, unique), prefix, rpm_limit, created_at, revoked_at |
 
-Schema rules and migration workflow: `docs/database.md`.
+S6a added no tables or migrations. Planned Week 2 migrations (renumbered after the S6a/S6b/S6c split): `0003_users` and `0004_audit_user_fks` in S6b, `0005_orgs_memberships` in S6c, `0006_teams` in S7, `0007_api_keys` in S8. Schema rules and migration workflow: `docs/database.md`.
+
+## Auth (Clerk) — AU-01
+
+- **Boundary:** Clerk protects dashboard pages only. `src/lib/auth/routes.ts` is the one list: protected `/logs`, `/teams`, `/keys` (future pages); public `/`, `/sign-in`, `/sign-up`, all `/api/v1/*`. `src/proxy.ts` runs `clerkMiddleware` and calls `auth.protect()` for protected paths unless they are public.
+- **Signed-out flow:** a request to `/logs` is redirected by the proxy to `/sign-in?redirect_url=<app>/logs`. `/logs` also calls server `auth()` inside its Suspense-wrapped dynamic content and redirects to `/sign-in` if somehow reached signed out, so it never renders logs on proxy trust alone.
+- **Sign-in / sign-up flow:** `/sign-in` and `/sign-up` render Clerk's components with `routing="path"`; successful auth redirects to `/logs`. Signing out returns to `/`. The header shows `Request logs` + the Clerk user menu when signed in, and a `Sign in` link when signed out.
+- **Gateway:** `POST /api/v1/chat/completions` is public to Clerk and never imports or calls Clerk. Programs authenticate with `gw_live_...` gateway keys (GW-02); the gateway does its own key check.
+- **Scope of S6a:** auth wiring, pages, header, route protection, `/logs` auth gate, tests and docs only. There is no `users`/`orgs`/`memberships` table yet; user row creation is S6b and org/membership first-visit provisioning is S6c. Until S10, `/logs` still shows all rows to any signed-in user.
+- **Test authentication:** Node integration tests for `/logs` use one Clerk Backend API session per run and send short-lived session tokens as `Authorization: Bearer <token>` to the real proxy/server `auth()` (no browser, no bypass). Playwright signs in once in global setup through `@clerk/testing` and reuses the stored browser state; signed-out auth tests start with empty storage state. Missing env vars or unreachable Clerk fail the suites.
 
 ## Gateway contract
 
@@ -184,7 +212,7 @@ Schema rules and migration workflow: `docs/database.md`.
   5. `/logs` page with a shadcn table
   6. `models` table + cost calculation
 - **Week 2 — who is calling** (detailed plan: `docs/plans/week2.md`)
-  1. Auth
+  1. Auth (S6a Clerk wiring, S6b users + audit FKs, S6c org/membership provisioning)
   2. Teams + budgets
   3. Key generation (hashed)
   4. Gateway key check (401)

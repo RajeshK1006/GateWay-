@@ -23,7 +23,7 @@ Apply these rules whenever creating or altering database tables, in every enviro
 
 - All columns must be nullable by default, except primary keys, which must be NOT NULL.
 - Every table must contain these four audit columns: `created_by`, `created_at`, `updated_by`, `updated_at`.
-- `created_by` and `updated_by` must store the **user ID** (`bigint`, matching `users.id`), never a free-text name, email or other display value. When the `users` table exists, these columns should reference `users.id`; until then they use the same `bigint` type without an FK. Apply this to every table, including `request_logs`.
+- `created_by` and `updated_by` must store the **user ID** (`bigint`, matching `users.id`), never a free-text name, email or other display value. When the `users` table exists, these columns must reference `users.id`; until then they use the same `bigint` type without an FK. Apply this to every table, including `request_logs`. Confirmed 2026-12-22: S6b adds these FKs to **all** tables, including existing `models` and `request_logs`, through new forward migration `0004_audit_user_fks` (no silent edits to applied migrations).
 - Do not introduce `NOT NULL` constraints on ordinary columns unless I explicitly approve an exception.
 - Primary keys are mandatory. Use the appropriate PostgreSQL primary-key strategy.
 - Avoid creating too many indexes during initial table creation.
@@ -38,6 +38,11 @@ Apply these rules whenever creating or altering database tables, in every enviro
 Approved exceptions (data correctness, not performance) are recorded here; do not extend them to other columns or use them as precedent.
 
 - `models(provider, model_name)` has a unique constraint (enforced by a unique index, `NULLS NOT DISTINCT` since migration `0002`) to prevent duplicate pricing rows for the same provider/model pair. This is an explicit exception to the "no secondary indexes just in case" rule.
+- `users.clerk_user_id` has a unique constraint (S6b, migration `0003_users`) so concurrent first visits cannot create two users/orgs for the same Clerk user.
+- `memberships(org_id, user_id)` has a unique constraint (S6c, migration `0005_orgs_memberships`) so a person has at most one membership per org.
+- `api_keys.key_hash` has a unique constraint (S8, migration `0007_api_keys`) so gateway key lookup by hash always returns at most one row. Approved 2026-12-22; confirm again before generating the S8 migration.
+
+These constraints exist for data correctness, not query performance; do not extend them as precedent to other columns.
 
 ## Required environment variables
 
@@ -179,6 +184,8 @@ For each migration, add a row/entry with: migration ID/filename, timestamp, desc
 | `0000_request_logs` | Applied 2026-12-12, verified | Not applied | Not applied | Not applied |
 | `0001_models` | Applied 2026-12-14, verified | Not applied | Not applied | Not applied |
 | `0002_models_provider_model_unique` | Applied 2026-12-16, verified | Not applied | Not applied | Not applied |
+
+Planned Week 2 migrations (not generated or applied yet): `0003_users` and `0004_audit_user_fks` (S6b), `0005_orgs_memberships` (S6c), `0006_teams` (S7), `0007_api_keys` (S8). S6a adds no migration.
 
 - Approved pricing seed (`scripts/seed-models.mjs`): executed in DEV only (2026-12-14 insert path, 2026-12-15 update path); 2 pricing rows verified. Not executed in QA/UAT/PROD.
 - Code on `qa`, `uat` or `prod` does not mean those databases are migrated; each environment needs separate explicit approval before any migration is applied.

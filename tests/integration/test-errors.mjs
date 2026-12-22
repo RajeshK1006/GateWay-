@@ -16,7 +16,9 @@
 //   - Google Chrome, Chromium or Edge. Override discovery with CHROME_PATH.
 //
 // The test never triggers a crash in the real source tree, never commits a
-// fake crash route, and does not need the database or Groq credentials.
+// fake crash route, and does not need the database or Groq credentials. It
+// loads .env.local because the app's root layout uses Clerk and the temporary
+// production server needs Clerk keys to render.
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -607,11 +609,11 @@ export default async function VerifyErrorCrashPage() {
       assert.equal(
         await waitForCondition(
           cdp,
-          `location.pathname === "/logs" && document.querySelector("h1")?.textContent.trim() === "Request logs"`,
+          `location.pathname === "/sign-in"`,
           15000,
         ),
         true,
-        "View request logs should navigate to /logs",
+        "signed-out View request logs should redirect to /sign-in",
       );
     } finally {
       await cdp.close();
@@ -641,9 +643,14 @@ export default async function VerifyErrorCrashPage() {
         assertDesignSystem(probe, "route error desktop");
         assertNoLeak(probe, "route error desktop");
         assert.equal(
-          probe.primaryNavLinks.length,
-          2,
-          "route errors keep the root layout",
+          probe.brand,
+          "LLM Gateway",
+          "route errors keep the root layout header",
+        );
+        assert.deepEqual(
+          probe.primaryNavLinks,
+          [],
+          "signed-out header has no primary nav",
         );
 
         assertSafeAppLogs(
@@ -728,6 +735,31 @@ describe(
         writeFileSync(
           navLinksPath,
           navLinksSource.replace(navLinksNeedle, navLinksReplacement),
+          "utf8",
+        );
+
+        // NavLinks now renders only when signed in, but this legacy global-error
+        // check runs signed out. Render it in the copy's header so the injected
+        // client crash still reaches the root error boundary.
+        const siteHeaderPath = path.join(
+          root,
+          "src",
+          "components",
+          "site-header.tsx",
+        );
+        const siteHeaderSource = readFileSync(siteHeaderPath, "utf8");
+        const siteHeaderNeedle = `          <Suspense fallback={<HeaderActionsFallback />}>`;
+        assert.equal(
+          siteHeaderSource.split(siteHeaderNeedle).length - 1,
+          1,
+          "SiteHeader crash insertion point not unique",
+        );
+        writeFileSync(
+          siteHeaderPath,
+          siteHeaderSource.replace(
+            siteHeaderNeedle,
+            `${siteHeaderNeedle}\n            <NavLinks />`,
+          ),
           "utf8",
         );
 
