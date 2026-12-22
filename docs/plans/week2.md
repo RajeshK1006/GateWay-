@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** AU-01 (sign up / login, first login creates org) · TM-01 (teams + budgets) · KY-01 (keys: show once, list prefix only, revoke) · GW-02 (gateway key auth) · SD-01 (seed script)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev`. At the end of the week: promote `dev → main → qa → uat → prod`, then deploy.
-> **Status:** planned. Update this file's checklist as slices merge.
+> **Status:** S6a implemented on `feature/au-01-clerk-auth` (PR into `dev` pending review); S6b/S6c re-split and §12 decisions confirmed 2026-12-22. Update this file's checklist as slices merge.
 
 ---
 
@@ -33,11 +33,11 @@ By the end of Week 2:
 
 ---
 
-## 2. Key decisions
+## 2. Key decisions (confirmed 2026-12-22)
 
 | Decision | Choice | Why |
 |---|---|---|
-| Auth provider | **Clerk** (proposed; confirm before S6a) | Allowed in `docs/architecture.md`; hosted sign-in UI; least auth code to get wrong. Auth.js is in security-patch-only maintenance and its v5 is still beta. |
+| Auth provider | **Clerk development instance** (confirmed) | Allowed in `docs/architecture.md`; hosted sign-in UI; least auth code to get wrong. Auth.js is in security-patch-only maintenance and its v5 is still beta. |
 | Where orgs/roles live | **Our own Neon tables** (`orgs`, `memberships`), not Clerk Organizations | One source of truth, no vendor lock-in for business data, and we build the authorization logic ourselves. |
 | When our user/org rows are created | **On first visit** ("just-in-time"), not by Clerk webhook | Works on localhost without a public URL; fewer moving parts. A webhook can be added later. |
 | Who uses Clerk | **Only people using the dashboard** | Programs calling the gateway use `gw_live_...` API keys. The gateway never calls Clerk. |
@@ -45,7 +45,11 @@ By the end of Week 2:
 | Key format | `gw_live_` + random secret (32 random bytes, base64url) | Recognisable prefix; enough randomness that guessing is impossible. |
 | Key storage | **sha256 hash** + short display **prefix** (e.g. `gw_live_ab12`) | A database leak doesn't leak usable keys. The full key exists only in the creation response. |
 | Key lookup cache | **None this week**: database lookup with the existing retry helper | The Redis 60-second cache arrives in Week 3 with Upstash. |
-| Roles this week | Everyone is **owner** of their own org | `team_lead` enforcement (RB-01) is Week 3, S15. The `role` column exists from S6b. |
+| Roles this week | Everyone is **owner** of their own org | `team_lead` enforcement (RB-01) is Week 3, S15. The `role` column exists from S6c. |
+| Audit-column FKs | Add `created_by`/`updated_by` → `users.id` on **all** tables, including existing `models` and `request_logs` (S6b, migration `0004_audit_user_fks`) | Confirmed 2026-12-22; keeps the permanent schema rule consistent across old and new tables via forward migrations. |
+| Unique-constraint exceptions | `users.clerk_user_id`, `memberships(org_id, user_id)`, `api_keys.key_hash` (confirm `api_keys.key_hash` again in S8) | Confirmed 2026-12-22 as data-correctness exceptions; recorded in `docs/database.md`. |
+| New dependencies | `@clerk/nextjs`, `@clerk/testing` (installed in S6a); `zod` approved for the slice that first uses it | Confirmed 2026-12-22; Zod is not installed in S6a. |
+| S6 split | S6a Clerk wiring only; S6b `users` + audit FKs; S6c orgs + memberships + provisioning | Keeps each slice small, reviewable and independently verifiable. |
 
 ---
 
@@ -145,35 +149,31 @@ Audit columns are left out of the diagram for readability; every table has them.
 
 | Migration | Slice | Contents |
 |---|---|---|
-| `0003_users` | S6a | `users` table; **unique `clerk_user_id`** |
-| `0004_orgs_memberships` | S6b | `orgs`, `memberships` (FK → `orgs`, `users`); **unique `(org_id, user_id)`** |
-| `0005_teams` | S7 | `teams` (FK → `orgs`); adds the `memberships.team_id` FK now that `teams` exists |
-| `0006_api_keys` | S8 | `api_keys` (FK → `orgs`, `teams`); **unique `key_hash`** |
+| `0003_users` | S6b | `users` table; **unique `clerk_user_id`** |
+| `0004_audit_user_fks` | S6b | Adds `created_by`/`updated_by` → `users.id` FKs on **all** tables, including existing `models` and `request_logs` |
+| `0005_orgs_memberships` | S6c | `orgs`, `memberships` (FK → `orgs`, `users`); **unique `(org_id, user_id)`** |
+| `0006_teams` | S7 | `teams` (FK → `orgs`); adds the `memberships.team_id` FK now that `teams` exists |
+| `0007_api_keys` | S8 | `api_keys` (FK → `orgs`, `teams`); **unique `key_hash`** |
 
-`orgs.razorpay_subscription_id` is **not** added now; it arrives with payments in Week 4.
+S6a (Clerk wiring) adds **no** tables or migrations. `orgs.razorpay_subscription_id` is **not** added now; it arrives with payments in Week 4.
 
-### Approvals needed (exceptions to the schema rules)
+### Approved exceptions (recorded 2026-12-22 in `docs/database.md`)
 
-Each unique constraint below is a **data-correctness** exception, like the existing `models(provider, model_name)` one, and must be recorded in `AGENTS.md` section 5 when approved:
+Each unique constraint below is a **data-correctness** exception, like the existing `models(provider, model_name)` one, and is recorded in `docs/database.md`:
 
 - `users.clerk_user_id`: stops two `users` rows (and two orgs) being created when two tabs load at once on first visit.
 - `memberships(org_id, user_id)`: one membership per person per org.
-- `api_keys.key_hash`: the gateway looks keys up by hash, so the result must be exactly one row.
+- `api_keys.key_hash`: the gateway looks keys up by hash, so the result must be exactly one row. Confirm again before generating the S8 migration.
 
-### Open schema question (decide in S6a)
+### Audit-column FKs (decided 2026-12-22)
 
-The audit-column rule says `created_by`/`updated_by` *should reference* `users.id` **once `users` exists**. Options:
-
-1. Add those foreign keys only to the **new** tables (S6a onward).
-2. Also add them to **`models` and `request_logs`**. Each needs its own migration, and `request_logs` is the busiest table.
-
-The agent must ask before choosing.
+The audit-column rule says `created_by`/`updated_by` must reference `users.id` once `users` exists. Decision: add those foreign keys to **all** tables, including existing `models` and `request_logs`, in S6b via new forward migration `0004_audit_user_fks` (only new tables was rejected).
 
 ---
 
 ## 5. Flows
 
-### 5.1 Sign-up and first visit (S6a + S6b)
+### 5.1 Sign-up and first visit (S6a + S6b + S6c)
 
 ```mermaid
 sequenceDiagram
@@ -286,35 +286,39 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ## 6. Slices
 
-### S6a — Clerk auth + `users` table · `feature/au-01-clerk-auth`
+### S6a — Clerk auth wiring · `feature/au-01-clerk-auth`
 
-- **Delivers:** Clerk installed and configured; `/sign-in` and `/sign-up` pages; `proxy.ts` protecting dashboard pages (`/logs` now; `/teams`, `/keys` later) while `/`, the auth pages and **`/api/v1/*` stay public**; `users` table + migration `0003_users`; a server helper that returns the current user (creating the `users` row on first visit); sign-in/out in the header.
-- **Needs approval first:** installing `@clerk/nextjs` (a new dependency); the unique constraint on `clerk_user_id`; the audit-FK question in §4.
-- **Env (names only):** `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, added as empty placeholders to `.env.example`.
-- **Agent must check:** the installed Clerk + Next.js 16 docs for the current proxy/middleware setup (`middleware.ts` was renamed to `proxy.ts` in Next.js 16).
-- **Done when:** signed out → `/logs` redirects to `/sign-in`; sign up → land on `/logs`; exactly one `users` row exists for you; the gateway still works with no cookie.
+- **Delivers:** Clerk installed and configured; `/sign-in` and `/sign-up` pages; `proxy.ts` protecting dashboard pages (`/logs` now; `/teams`, `/keys` later) while `/`, the auth pages and **`/api/v1/*` stay public**; server-side `auth()` check in `/logs`; sign-in/out states in the header; Node auth tests and Playwright Clerk sign-in/storage state; docs. **No database tables or migrations** in this slice.
+- **Env (names only):** `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `E2E_CLERK_USER_USERNAME`, `E2E_CLERK_USER_PASSWORD`, added as empty placeholders to `.env.example`.
+- **Checked:** installed Clerk + Next.js 16 docs for the current proxy setup (`middleware.ts` was renamed to `proxy.ts` in Next.js 16); `cacheComponents` stays on, so `auth()` is used only in dynamic/Suspense-wrapped server code.
+- **Done when:** signed out → `/logs` redirects to `/sign-in`; sign up/sign in lands on `/logs`; sign-in page renders cleanly; the gateway still works with no cookie.
 
-### S6b — First visit creates an org · `feature/au-01-org-provisioning`
+### S6b — `users` table + audit FKs · `feature/au-01-users`
 
-- **Delivers:** `orgs` + `memberships` tables (`0004_orgs_memberships`); first-visit transaction (user + org + owner membership); a `getCurrentMembership()` helper returning `{ userId, orgId, role }` for server code.
+- **Delivers:** `users` table (`0003_users`, **unique `clerk_user_id`**); `0004_audit_user_fks` adding `created_by`/`updated_by` → `users.id` FKs to **all** tables including `models` and `request_logs`; a server `getCurrentUser()` helper creating the `users` row on first visit (race-safe via the unique constraint). No orgs yet.
+- **Done when:** a signed-in Clerk user gets exactly one `users` row; concurrent first visits still create one row; audit FKs exist on every table.
+
+### S6c — First visit creates an org · `feature/au-01-org-provisioning`
+
+- **Delivers:** `orgs` + `memberships` tables (`0005_orgs_memberships`, **unique `(org_id, user_id)`**); first-visit transaction (user from S6b + org + owner membership); a `getCurrentMembership()` helper returning `{ userId, orgId, role }` for server code.
 - **Done when:** a fresh sign-up has one org where they are owner; two simultaneous first loads still create one org; a second person gets a different org.
 
 ### S7 — Teams page · `feature/tm-01-teams`
 
-- **Delivers:** `teams` table (`0005_teams`, plus the `memberships.team_id` FK); `/teams` page: list teams with budgets, create a team (name + monthly budget INR); nav link.
-- **Rules:** create/list scoped to the session's `org_id`; server-side validation (Zod is in the stack but **not installed**, so ask before adding it); restrained UI per `AGENTS.md` section 9.
+- **Delivers:** `teams` table (`0006_teams`, plus the `memberships.team_id` FK); `/teams` page: list teams with budgets, create a team (name + monthly budget INR); nav link.
+- **Rules:** create/list scoped to the session's `org_id`; server-side validation with Zod (approved 2026-12-22; install it in this slice); restrained UI per `AGENTS.md` section 9.
 - **Done when:** you create "Platform" with ₹5,000 and see it listed; another user cannot see or modify it; invalid input shows a clear error.
 
 ### S8 — API keys · `feature/ky-01-api-keys`
 
-- **Delivers:** `api_keys` table (`0006_api_keys`); `/keys` page: generate a key for a team (shown once), list by prefix, revoke.
+- **Delivers:** `api_keys` table (`0007_api_keys`, **unique `key_hash`** — confirm again before generating); `/keys` page: generate a key for a team (shown once), list by prefix, revoke.
 - **Rules:** store only sha256 hash + prefix; the full key never logged, never stored, never sent again; revoke = set `revoked_at` (no delete); all actions org-scoped; `rpm_limit` stored now and enforced in Week 3.
 - **Done when:** the key appears exactly once; the database contains only the hash; the list shows prefixes; revoke works; another org can't see or revoke it.
 
 ### S9 — Gateway key check (GW-02) · `feature/gw-02-key-auth`
 
 - **Delivers:** `Authorization: Bearer gw_live_...` required; hash → `api_keys` lookup (with the retry helper) → `org_id`, `team_id`, `key_id`; `401 invalid_api_key` for missing, malformed, unknown or revoked keys; `503 key_lookup_unavailable` if the database is unreachable after the retry; provider never called on any rejection.
-- **Also:** `test.mjs` reads the key from env (`GATEWAY_API_KEY`); every gateway test suite now sends a valid test key.
+- **Also:** `scripts/try-gateway.mjs` reads the key from env (`GATEWAY_API_KEY`); every gateway test suite now sends a valid test key.
 - **Done when:** a real key → 200; no key / wrong key / revoked key → 401 with the OpenAI error shape; all suites green.
 
 ### S10 — Logs carry org/team/key · `feature/gw-08-log-ownership`
@@ -332,7 +336,7 @@ The `org_id` **always** comes from the session on the server, never from the URL
 ### End of week — Promote and deploy · `chore/deploy-vercel`
 
 1. Promote `dev → main → qa → uat → prod` (merge commits, one PR per step).
-2. Create a **separate PROD Neon database**; apply migrations `0000`–`0006` there (explicit approval); seed **model prices only** (no fake traffic).
+2. Create a **separate PROD Neon database**; apply migrations `0000`–`0007` there (explicit approval); seed **model prices only** (no fake traffic).
 3. Vercel: import repo, set **Production Branch = `prod`**, add env vars (Groq key, PROD `DATABASE_URL`, `USD_TO_INR`, Clerk keys).
 4. Clerk: check whether a production instance (custom domain) is needed or the development instance is acceptable for a demo URL. The agent verifies in Clerk's docs.
 5. Smoke test on the live URL: sign up → create team → create key → SDK request → see it on `/logs`.
@@ -371,15 +375,16 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 
 | Slice | Automated (`node:test`) | Playwright (desktop + mobile) |
 |---|---|---|
-| S6a | user helper creates one row; unique-constraint race; proxy rules (protected vs public paths) | signed-out redirect to `/sign-in`; sign-in page renders without console errors |
-| S6b | first-visit transaction creates user + org + owner once; concurrent first visits → one org | — |
+| S6a | route rules (protected vs public paths); signed-out `/logs` redirect; public pages 200; gateway POST not redirected; existing `/logs` tests use one shared backend Clerk session/token | signed-out `/logs` redirect to `/sign-in`; sign-in page renders without console errors; signed-in header states |
+| S6b | user helper creates one row; unique-constraint race; audit FKs present on all tables | — |
+| S6c | first-visit transaction creates user + org + owner once; concurrent first visits → one org | — |
 | S7 | create/list scoped by org; validation errors; cross-org access denied | create a team, see it listed |
 | S8 | hash + prefix generation; full key never persisted; revoke; cross-org denied | generate (shown once), list by prefix, revoke |
 | S9 | 401 for missing/malformed/unknown/revoked keys; 503 on lookup failure; stub provider **not called** on rejection; valid key forwards | — (no UI) |
 | S10 | log row carries org/team/key; `/logs` and filter options org-scoped; old unowned rows hidden | two users see different logs |
 | Seed | row counts, date spread, clean-up removes only seeded rows | demo org dashboard renders |
 
-**Open question for S6a:** Playwright journeys that need a signed-in user require Clerk's testing setup (e.g. Clerk testing tokens or a dedicated test user). That probably means a new dev dependency (`@clerk/testing`) and test-only env vars, which needs approval before S6a's tests are written.
+**Resolved for S6a (2026-12-22):** Clerk's testing setup is approved and installed: `@clerk/testing` is a devDependency, Playwright signs in once in global setup with the dedicated E2E Clerk user (`E2E_CLERK_USER_USERNAME`, `E2E_CLERK_USER_PASSWORD`) and stores browser state for existing journeys; Node `/logs` tests use one backend-API session/token per run (no browser). See `docs/testing.md`.
 
 ---
 
@@ -399,7 +404,8 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 ## 11. Week 2 definition of done
 
 - [ ] S6a: sign-up / sign-in work; `/logs` requires login; gateway still public
-- [ ] S6b: first visit creates user + org + owner membership, exactly once
+- [ ] S6b: one `users` row per Clerk user; audit-column FKs on all tables
+- [ ] S6c: first visit creates user + org + owner membership, exactly once
 - [ ] S7: teams with budgets, org-scoped
 - [ ] S8: keys generated (shown once), hashed, listed by prefix, revocable
 - [ ] S9: gateway returns 401 for bad keys; provider never called for them
@@ -408,9 +414,10 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 - [ ] Promoted `dev → main → qa → uat → prod`
 - [ ] Deployed: a stranger can sign up on the live URL, create a team and key, send an SDK request, and see it on `/logs` within a minute
 
-## 12. Decisions to confirm before starting
+## 12. Decisions (confirmed 2026-12-22)
 
-1. **Auth provider:** Clerk (recommended in §2), or Better Auth (would need adding to the approved stack).
-2. **Audit-column FKs:** new tables only, or also `models` + `request_logs` (§4).
-3. **Unique-constraint exceptions:** `users.clerk_user_id`, `memberships(org_id, user_id)`, `api_keys.key_hash` (§4).
-4. **New dependencies:** `@clerk/nextjs` (S6a); `@clerk/testing` for Playwright (S6a); Zod (S7, optional).
+1. **Auth provider:** Clerk development instance (not Better Auth).
+2. **Audit-column FKs:** add `created_by`/`updated_by` → `users.id` on **all** tables, including `models` and `request_logs`, in S6b via `0004_audit_user_fks` (§4).
+3. **Unique-constraint exceptions:** approved — `users.clerk_user_id`, `memberships(org_id, user_id)`, `api_keys.key_hash` (confirm again in S8); recorded in `docs/database.md`.
+4. **New dependencies:** approved — `@clerk/nextjs` and `@clerk/testing` (installed in S6a); Zod approved for the slice that first uses it (S7; not installed in S6a).
+5. **Slice split:** S6a Clerk wiring only; S6b `users` + audit FKs; S6c orgs + memberships + first-visit org provisioning; migrations renumbered `0003`–`0007` (§4, §6).

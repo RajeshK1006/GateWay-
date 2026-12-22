@@ -1,6 +1,9 @@
+import { auth } from "@clerk/nextjs/server";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SIGN_IN_PATH } from "@/lib/auth/routes";
 import { LogsContent } from "./logs-content";
 
 export const metadata: Metadata = {
@@ -60,6 +63,20 @@ function LogsSkeleton() {
   );
 }
 
+async function AuthenticatedLogsContent({
+  searchParams,
+}: Pick<PageProps<"/logs">, "searchParams">) {
+  // Defense in depth: proxy.ts already redirects signed-out visitors, but the
+  // page must never load or render log data on proxy trust alone.
+  const { userId } = await auth();
+
+  if (!userId) {
+    redirect(SIGN_IN_PATH);
+  }
+
+  return <LogsContent searchParams={searchParams} />;
+}
+
 export default function LogsPage({ searchParams }: PageProps<"/logs">) {
   return (
     <main
@@ -75,7 +92,7 @@ export default function LogsPage({ searchParams }: PageProps<"/logs">) {
       </header>
 
       <Suspense fallback={<LogsSkeleton />}>
-        <LogsContent searchParams={searchParams} />
+        <AuthenticatedLogsContent searchParams={searchParams} />
       </Suspense>
     </main>
   );
