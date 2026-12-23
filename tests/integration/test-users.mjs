@@ -57,6 +57,19 @@ registerHooks({
 });
 
 async function deleteE2eUserRow(clerkUserId) {
+  const memberships = await sql.query(
+    `delete from public.memberships
+      where user_id = (select id from public.users where clerk_user_id = $1)
+     returning org_id`,
+    [clerkUserId],
+  );
+  for (const membership of memberships) {
+    if (membership.org_id) {
+      await sql.query("delete from public.orgs where id = $1", [
+        membership.org_id,
+      ]);
+    }
+  }
   await sql.query("delete from public.users where clerk_user_id = $1", [
     clerkUserId,
   ]);
@@ -334,22 +347,45 @@ describe(
       const { getOrCreateUser } = await import("../../src/lib/db/users.ts");
       const clerkUserId = `${TEST_USER_PREFIX}${runId}`;
 
-      const first = await getOrCreateUser(
-        clerkUserId,
-        `${clerkUserId}@example.test`,
-        "S6b Test User",
-      );
-      const second = await getOrCreateUser(
-        clerkUserId,
-        `${clerkUserId}+changed@example.test`,
-        "Changed Name",
-      );
+      const first = await getOrCreateUser(clerkUserId, async () => ({
+        email: `${clerkUserId}@example.test`,
+        name: "S6b Test User",
+      }));
+      const second = await getOrCreateUser(clerkUserId, async () => ({
+        email: `${clerkUserId}+changed@example.test`,
+        name: "Changed Name",
+      }));
 
       assert.equal(first.id, second.id);
       const rows = await readUserRows(clerkUserId);
       assert.equal(rows.length, 1);
       assert.equal(rows[0].email, `${clerkUserId}@example.test`);
       assert.equal(rows[0].name, "S6b Test User");
+    });
+
+    it("AU-01: does not call the profile loader when the users row already exists", async () => {
+      const { getOrCreateUser } = await import("../../src/lib/db/users.ts");
+      const clerkUserId = `${TEST_USER_PREFIX}${runId}-lazy`;
+      let loaderCalls = 0;
+
+      const created = await getOrCreateUser(clerkUserId, async () => {
+        loaderCalls += 1;
+        return {
+          email: `${clerkUserId}@example.test`,
+          name: "Lazy Loader",
+        };
+      });
+      assert.equal(loaderCalls, 1);
+
+      const existing = await getOrCreateUser(clerkUserId, async () => {
+        loaderCalls += 1;
+        throw new Error("profile loader must not run for existing rows");
+      });
+
+      assert.equal(loaderCalls, 1);
+      assert.equal(existing.id, created.id);
+      assert.equal(existing.email, `${clerkUserId}@example.test`);
+      assert.equal(existing.name, "Lazy Loader");
     });
   },
 );

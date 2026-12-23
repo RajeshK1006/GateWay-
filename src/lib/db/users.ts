@@ -10,6 +10,11 @@ export type UserRecord = {
   name: string | null;
 };
 
+export type UserProfile = {
+  email: string | null;
+  name: string | null;
+};
+
 const userSelection = {
   id: users.id,
   clerkUserId: users.clerkUserId,
@@ -46,6 +51,8 @@ async function selectUserByClerkId(
 /**
  * Find the user row for a Clerk user id, creating it on first visit.
  *
+ * The existing row is selected first and `loadProfile` is only called when no
+ * row exists yet, so later visits never need Clerk's server-side user profile.
  * Inserts only: email and name are not synced on later visits. The unique
  * constraint on clerk_user_id makes concurrent first visits safe; if another
  * request wins the insert race, the existing row is selected again.
@@ -53,8 +60,7 @@ async function selectUserByClerkId(
  */
 export async function getOrCreateUser(
   clerkUserId: string,
-  email: string | null,
-  name: string | null,
+  loadProfile: () => Promise<UserProfile>,
 ): Promise<UserRecord> {
   const db = requireDb();
 
@@ -63,10 +69,16 @@ export async function getOrCreateUser(
     return existing;
   }
 
+  const profile = await loadProfile();
+
   const inserted = await withDbRetry(async () =>
     db
       .insert(users)
-      .values({ clerkUserId, email, name })
+      .values({
+        clerkUserId,
+        email: profile.email,
+        name: profile.name,
+      })
       .onConflictDoNothing({ target: users.clerkUserId })
       .returning(userSelection),
   );

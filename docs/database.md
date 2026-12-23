@@ -39,7 +39,8 @@ Approved exceptions (data correctness, not performance) are recorded here; do no
 
 - `models(provider, model_name)` has a unique constraint (enforced by a unique index, `NULLS NOT DISTINCT` since migration `0002`) to prevent duplicate pricing rows for the same provider/model pair. This is an explicit exception to the "no secondary indexes just in case" rule.
 - `users.clerk_user_id` has a unique constraint (S6b, migration `0003_users`, applied in DEV 2026-12-22) so concurrent first visits cannot create two users/orgs for the same Clerk user.
-- `memberships(org_id, user_id)` has a unique constraint (S6c, migration `0005_orgs_memberships`) so a person has at most one membership per org.
+- `memberships(org_id, user_id)` has a unique constraint `memberships_org_id_user_id_unique` (S6c, migration `0005_orgs_memberships`, applied in DEV 2026-12-23) so a person has at most one membership per org.
+- `memberships_one_owned_org_per_user` is a partial unique index on `memberships(user_id) WHERE role = 'owner'` (S6c, migration `0005_orgs_memberships`, applied in DEV 2026-12-23; approved 2026-12-23). Reason: data correctness — concurrent first visits must not create two owned orgs for one user, while a user can still be a `team_lead` elsewhere. Because the index matches `role = 'owner'` exactly, **role rule:** every role written to `memberships` goes through `normalizeRole()` (`src/lib/auth/roles.ts`) and is rejected (throws) unless the normalized value is exactly `'owner'` or `'team_lead'`; reads compare `normalizeRole(row.role)` against the `ROLES` constants, never raw strings.
 - `api_keys.key_hash` has a unique constraint (S8, migration `0007_api_keys`) so gateway key lookup by hash always returns at most one row. Approved 2026-12-22; confirm again before generating the S8 migration.
 
 These constraints exist for data correctness, not query performance; do not extend them as precedent to other columns.
@@ -47,9 +48,11 @@ These constraints exist for data correctness, not query performance; do not exte
 ### Current tables and audit foreign keys (DEV)
 
 - `users` (migration `0003_users`): `id` `bigint` identity primary key (`NOT NULL`); nullable `clerk_user_id`, `email`, `name`; audit columns `created_by` (`bigint`), `created_at` (`timestamptz` default `now()`), `updated_by` (`bigint`), `updated_at` (`timestamptz` default `now()`). Unique constraint `users_clerk_user_id_unique` on `clerk_user_id` (approved data-correctness exception). No other constraints or indexes.
-- Audit-column FKs (migration `0004_audit_user_fks`): `created_by` and `updated_by` on `users`, `models` and `request_logs` reference `users.id` with `ON DELETE SET NULL` and `ON UPDATE NO ACTION` (six foreign keys, named `<table>_<column>_users_id_fk`).
+- `orgs` (migration `0005_orgs_memberships`): `id` `uuid` primary key default `gen_random_uuid()` (`NOT NULL`); nullable `name`, `plan` (the app writes `'free'`), audit columns `created_by` (`bigint`), `created_at`, `updated_by` (`bigint`), `updated_at`. Audit FKs `created_by`/`updated_by` → `users.id` `ON DELETE SET NULL ON UPDATE NO ACTION`. No other constraints or indexes.
+- `memberships` (migration `0005_orgs_memberships`): `id` `bigint` identity primary key (`NOT NULL`); nullable `org_id` (`uuid`), `user_id` (`bigint`), `role` (`text`), audit columns `created_by` (`bigint`), `created_at`, `updated_by` (`bigint`), `updated_at`. `org_id` → `orgs.id` and `user_id` → `users.id` with `ON DELETE NO ACTION ON UPDATE NO ACTION` (deleting an org or user must never silently remove memberships). Audit FKs `created_by`/`updated_by` → `users.id` `ON DELETE SET NULL`. Unique constraint `memberships_org_id_user_id_unique` on `(org_id, user_id)` and partial unique index `memberships_one_owned_org_per_user` on `(user_id) WHERE role = 'owner'` (both approved exceptions above). Role writes/reads follow the role rule above. No `team_id` yet (S7).
+- Audit-column FKs (migration `0004_audit_user_fks`, extended by `0005_orgs_memberships`): `created_by` and `updated_by` on `users`, `models`, `request_logs`, `orgs` and `memberships` reference `users.id` with `ON DELETE SET NULL` and `ON UPDATE NO ACTION` (ten foreign keys, named `<table>_<column>_users_id_fk`).
 - No indexes were added on the audit FK columns. PostgreSQL does not automatically index foreign-key columns, so deleting a user scans `request_logs` (and the other referencing tables). Accepted for now; revisit with real data if delete performance matters.
-- First-visit user provisioning inserts `users` rows with `created_by`/`updated_by` NULL and does not sync `email`/`name` on later visits (insert only); recorded as a current limitation.
+- First-visit provisioning: `getCurrentUser()` selects the `users` row by `clerk_user_id` first and only calls Clerk's server `currentUser()` when the row is missing (to get `email`/`name` for the insert). Email and name are not synced on later visits (insert only). `getOrCreateOwnedOrg()` selects the user's owner membership first; if missing it creates the `orgs` row + owner `memberships` row in one atomic SQL statement (data-modifying CTE) so a failed membership insert rolls back the org too; on a unique violation it selects the winner's membership again. Org name is `<first name>'s org`, falling back to `<email local part>'s org`, then `My org`; `plan = 'free'`; `created_by`/`updated_by` are the user's id. The installed Neon HTTP driver has no interactive transactions (`db.transaction` throws); do not use it for provisioning.
 
 ## Required environment variables
 
@@ -193,8 +196,9 @@ For each migration, add a row/entry with: migration ID/filename, timestamp, desc
 | `0002_models_provider_model_unique` | Applied 2026-12-16, verified | Not applied | Not applied | Not applied |
 | `0003_users` | Applied 2026-12-22, verified | Not applied | Not applied | Not applied |
 | `0004_audit_user_fks` | Applied 2026-12-22, verified | Not applied | Not applied | Not applied |
+| `0005_orgs_memberships` | Applied 2026-12-23, verified | Not applied | Not applied | Not applied |
 
-Planned Week 2 migrations (not generated or applied yet): `0005_orgs_memberships` (S6c), `0006_teams` (S7), `0007_api_keys` (S8). `0003_users` and `0004_audit_user_fks` (S6b) are applied in DEV only; S6a added no migration.
+Planned Week 2 migrations (not generated or applied yet): `0006_teams` (S7), `0007_api_keys` (S8). `0005_orgs_memberships` (S6c) is applied in DEV only; S6a added no migration.
 
 - Approved pricing seed (`scripts/seed-models.mjs`): executed in DEV only (2026-12-14 insert path, 2026-12-15 update path); 2 pricing rows verified. Not executed in QA/UAT/PROD.
 - Code on `qa`, `uat` or `prod` does not mean those databases are migrated; each environment needs separate explicit approval before any migration is applied.

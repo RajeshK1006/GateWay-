@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getCurrentUser } from "@/lib/auth/current-user";
+import { getCurrentMembership } from "@/lib/auth/current-membership";
 import { SIGN_IN_PATH } from "@/lib/auth/routes";
 import { describeDbError } from "@/lib/db/errors";
 import { ErrorState, LogsContent } from "./logs-content";
@@ -69,10 +69,10 @@ async function AuthenticatedLogsContent({
 }: Pick<PageProps<"/logs">, "searchParams">) {
   // Defense in depth: proxy.ts already redirects signed-out visitors, but the
   // page must never load or render log data on proxy trust alone. This also
-  // creates the user's row on first visit.
-  let user;
+  // creates the user's row and their owned org on first visit.
+  let membership;
   try {
-    user = await getCurrentUser();
+    membership = await getCurrentMembership();
   } catch (error) {
     // Let Next.js handle redirects and PPR dynamic-render signals.
     unstable_rethrow(error);
@@ -83,7 +83,7 @@ async function AuthenticatedLogsContent({
     return <ErrorState />;
   }
 
-  if (!user) {
+  if (!membership) {
     redirect(SIGN_IN_PATH);
   }
 
