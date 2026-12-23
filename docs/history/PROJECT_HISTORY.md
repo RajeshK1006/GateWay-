@@ -1,4 +1,4 @@
-﻿# PROJECT_HISTORY.md
+# PROJECT_HISTORY.md
 
 > **Archive, up to 2026-12-21:** this is the former `PROJECT_CONTEXT.md`, kept unchanged. Current state lives in `PROJECT_CONTEXT.md`.
 
@@ -685,3 +685,11 @@ Also follow the permanent rule: **PROJECT_CONTEXT.md is the authoritative projec
 - Tests: added `test:orgs` (catalog, existing-user path, five-way race, repeat visit, second user, duplicate owner-membership violation, bad-DATABASE_URL) and `test:roles` (3); updated `test:users` for the lazy loader (10).
 - Verified sequentially on DEV: orgs 11, users 10, roles 3, auth 6, db-resilience 9, cost 24, logging 12, routing 8, logs 26, log-filters 20, models 2, errors 3, e2e 12; lint, `tsc --noEmit`, build passed; Playwright clean console/network. Added `.gitattributes` (`*.sql text eol=lf`) and kept existing SQL blobs unchanged.
 - Limitations: manual sign-in with the user's own account not performed (no non-test Clerk credentials locally); E2E account's one owned org/owner membership confirmed by read-only DEV query (ids only). Next: merge PR, then S7 teams (`0006_teams`).
+
+### 2026-12-23 - `feature/tm-01-teams`: S7 teams, monthly INR budgets and /teams page (TM-01)
+- Added `teams` (8 nullable non-PK columns, audit columns + audit FKs, `org_id` FK, `teams_pkey` only) and `memberships.team_id` FK in `0006_teams`; applied to DEV only after explicit approval and verified columns/FKs/history hash (`21d4051d...`)/indexes. Installed `zod` `4.6.7`.
+- Added `src/lib/teams/validation.ts` (name 1-60 trimmed, budget INR 1-1,00,00,000 max 2 decimals, canonical decimal string), `src/lib/db/teams.ts` (org-scoped newest-first `listTeams` with retry; `createTeam` duplicate check, audit ids, exact decimal budget, no insert retry).
+- Added `/teams` page + `createTeamAction` (session-only org/user, owner-only, field errors via `useActionState`, `revalidatePath("/teams")`, safe error logging), Teams nav link (`whitespace-nowrap` fixes label wrap on desktop/mobile), and INR/IST table.
+- Tests: `test:team-validation` (12), `test:teams` (12), updated `test:orgs` for `memberships.team_id` (11), `e2e/teams.spec.ts` (2 journeys x desktop/mobile); extracted shared `e2e/runtime-monitor.ts`. Updated docs (database, migrations, architecture, testing, week2, context).
+- Verified sequentially in DEV: teams 12, team-validation 12, orgs 11, roles 3, users 10, auth 6, db-resilience 9, cost 24, logging 12, routing 8, logs 26, log-filters 20, models 2, errors 3; e2e 16/16; lint, `tsc --noEmit`, build passed; Playwright and manual desktop/mobile browser checks clean (console/page/network), test rows cleaned.
+- Limitations: manual sign-in with maintainer's own account not performed (no non-test Clerk credentials locally); no team edit/delete or budget enforcement; duplicate team names app-level check only. Next: merge PR, then S8 API keys (`0007_api_keys`).

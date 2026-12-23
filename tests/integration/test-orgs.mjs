@@ -263,6 +263,15 @@ describe(
             generation: null,
           },
           {
+            table: "memberships",
+            name: "team_id",
+            type: "uuid",
+            nullable: "YES",
+            default: null,
+            identity: "NO",
+            generation: null,
+          },
+          {
             table: "orgs",
             name: "id",
             type: "uuid",
@@ -329,7 +338,7 @@ describe(
       );
     });
 
-    it("AU-01: all six orgs/memberships FKs exist with the approved delete rules", async () => {
+    it("AU-01: all seven orgs/memberships FKs exist with the approved delete rules", async () => {
       const rows = await sql.query(
         `select t.relname as table_name,
                 c.conname as constraint_name,
@@ -358,6 +367,12 @@ describe(
           "memberships_org_id_orgs_id_fk",
           "a",
           "FOREIGN KEY (org_id) REFERENCES orgs(id)",
+        ],
+        [
+          "memberships",
+          "memberships_team_id_teams_id_fk",
+          "a",
+          "FOREIGN KEY (team_id) REFERENCES teams(id)",
         ],
         [
           "memberships",

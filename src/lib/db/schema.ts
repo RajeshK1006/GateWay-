@@ -137,14 +137,63 @@ export const orgs = pgTable(
 );
 
 /**
+ * Teams owned by an organization. Each team has a monthly INR budget.
+ *
+ * `id` is a random UUID; all other columns and audit columns stay nullable by
+ * project rule. Duplicate team names are rejected in the app (trimmed,
+ * case-insensitive) rather than by a database constraint, so no unique
+ * constraints or secondary indexes exist here. `org_id` and audit FKs use
+ * ON DELETE NO ACTION and ON DELETE SET NULL respectively.
+ */
+export const teams = pgTable(
+  "teams",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id"),
+    name: text("name"),
+    monthlyBudgetInr: numeric("monthly_budget_inr", {
+      precision: 12,
+      scale: 2,
+    }),
+    createdBy: bigint("created_by", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedBy: bigint("updated_by", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "teams_org_id_orgs_id_fk",
+      columns: [table.orgId],
+      foreignColumns: [orgs.id],
+    })
+      .onDelete("no action")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "teams_created_by_users_id_fk",
+      columns: [table.createdBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "teams_updated_by_users_id_fk",
+      columns: [table.updatedBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+  ],
+);
+
+/**
  * Which user belongs to which org and in what role.
  *
  * The (org_id, user_id) unique constraint is an approved data-correctness
  * exception. A partial unique index on user_id WHERE role = 'owner' (also an
  * approved exception) ensures concurrent first visits cannot create two owned
- * orgs for one user. The org_id/user_id FKs use ON DELETE NO ACTION so deleting
- * an org or user never silently removes memberships. Audit FKs point at
- * users.id with ON DELETE SET NULL. `team_id` arrives with teams (S7).
+ * orgs for one user. The org_id/user_id/team_id FKs use ON DELETE NO ACTION so
+ * deleting an org, user or team never silently removes memberships. Audit FKs
+ * point at users.id with ON DELETE SET NULL.
  */
 export const memberships = pgTable(
   "memberships",
@@ -155,6 +204,7 @@ export const memberships = pgTable(
     orgId: uuid("org_id"),
     userId: bigint("user_id", { mode: "number" }),
     role: text("role"),
+    teamId: uuid("team_id"),
     createdBy: bigint("created_by", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
     updatedBy: bigint("updated_by", { mode: "number" }),
@@ -179,6 +229,13 @@ export const memberships = pgTable(
       name: "memberships_user_id_users_id_fk",
       columns: [table.userId],
       foreignColumns: [users.id],
+    })
+      .onDelete("no action")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "memberships_team_id_teams_id_fk",
+      columns: [table.teamId],
+      foreignColumns: [teams.id],
     })
       .onDelete("no action")
       .onUpdate("no action"),

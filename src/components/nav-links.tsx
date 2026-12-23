@@ -7,6 +7,7 @@ import { cn } from "cn";
 const links = [
   { href: "/", label: "Overview" },
   { href: "/logs", label: "Request logs" },
+  { href: "/teams", label: "Teams" },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {
@@ -32,7 +33,7 @@ export function NavLinks() {
                 href={link.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "type-control inline-flex h-8 items-center rounded-md px-2.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                  "type-control inline-flex h-8 items-center whitespace-nowrap rounded-md px-2.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
                   active
                     ? "bg-secondary text-foreground"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",

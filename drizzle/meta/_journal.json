@@ -43,6 +43,13 @@
       "when": 1798044426877,
       "tag": "0005_orgs_memberships",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798046666138,
+      "tag": "0006_teams",
+      "breakpoints": true
     }
   ]
 }
