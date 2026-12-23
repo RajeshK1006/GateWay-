@@ -1,4 +1,5 @@
-﻿import {
+﻿import { sql } from "drizzle-orm";
+import {
   bigint,
   foreignKey,
   index,
@@ -8,6 +9,7 @@
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -90,6 +92,105 @@ export const models = pgTable(
       .onUpdate("no action"),
     foreignKey({
       name: "models_updated_by_users_id_fk",
+      columns: [table.updatedBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+  ],
+);
+
+/**
+ * Customer organizations. Each user owns one org in v1.
+ *
+ * `id` is a random UUID; all other columns and audit columns stay nullable by
+ * project rule. `plan` is written by the app ('free' in v1). Audit FKs point
+ * at `users.id` with ON DELETE SET NULL.
+ */
+export const orgs = pgTable(
+  "orgs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name"),
+    plan: text("plan"),
+    createdBy: bigint("created_by", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedBy: bigint("updated_by", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "orgs_created_by_users_id_fk",
+      columns: [table.createdBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "orgs_updated_by_users_id_fk",
+      columns: [table.updatedBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+  ],
+);
+
+/**
+ * Which user belongs to which org and in what role.
+ *
+ * The (org_id, user_id) unique constraint is an approved data-correctness
+ * exception. A partial unique index on user_id WHERE role = 'owner' (also an
+ * approved exception) ensures concurrent first visits cannot create two owned
+ * orgs for one user. The org_id/user_id FKs use ON DELETE NO ACTION so deleting
+ * an org or user never silently removes memberships. Audit FKs point at
+ * users.id with ON DELETE SET NULL. `team_id` arrives with teams (S7).
+ */
+export const memberships = pgTable(
+  "memberships",
+  {
+    id: bigint("id", { mode: "number" })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    orgId: uuid("org_id"),
+    userId: bigint("user_id", { mode: "number" }),
+    role: text("role"),
+    createdBy: bigint("created_by", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedBy: bigint("updated_by", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    unique("memberships_org_id_user_id_unique").on(
+      table.orgId,
+      table.userId,
+    ),
+    uniqueIndex("memberships_one_owned_org_per_user")
+      .on(table.userId)
+      .where(sql`${table.role} = 'owner'`),
+    foreignKey({
+      name: "memberships_org_id_orgs_id_fk",
+      columns: [table.orgId],
+      foreignColumns: [orgs.id],
+    })
+      .onDelete("no action")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "memberships_user_id_users_id_fk",
+      columns: [table.userId],
+      foreignColumns: [users.id],
+    })
+      .onDelete("no action")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "memberships_created_by_users_id_fk",
+      columns: [table.createdBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "memberships_updated_by_users_id_fk",
       columns: [table.updatedBy],
       foreignColumns: [users.id],
     })

@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** AU-01 (sign up / login, first login creates org) · TM-01 (teams + budgets) · KY-01 (keys: show once, list prefix only, revoke) · GW-02 (gateway key auth) · SD-01 (seed script)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev`. At the end of the week: promote `dev → main → qa → uat → prod`, then deploy.
-> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b implemented on `feature/au-01-users` (PR into `dev` pending review); next is S6c. Update this file's checklist as slices merge.
+> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged into `dev` via PR #13 (`10f689b`); S6c implemented on `feature/au-01-org-provisioning` (PR into `dev` pending review); next is S7. Update this file's checklist as slices merge.
 
 ---
 
@@ -301,7 +301,8 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### S6c — First visit creates an org · `feature/au-01-org-provisioning`
 
-- **Delivers:** `orgs` + `memberships` tables (`0005_orgs_memberships`, **unique `(org_id, user_id)`**); first-visit transaction (user from S6b + org + owner membership); a `getCurrentMembership()` helper returning `{ userId, orgId, role }` for server code.
+- **Status:** done on `feature/au-01-org-provisioning` (PR into `dev` pending review); `0005_orgs_memberships` applied in DEV only.
+- **Delivers:** `orgs` + `memberships` tables (`0005_orgs_memberships`, **unique `(org_id, user_id)`**, approved partial unique owner index); shared role normalization/validation (`src/lib/auth/roles.ts`); first-visit atomic org + owner membership provisioning (single SQL CTE; `plan = 'free'`, audit user ids); a `getCurrentMembership()` helper returning `{ userId, orgId, role }` for server code; lazy Clerk `currentUser()` loading only when the `users` row is missing.
 - **Done when:** a fresh sign-up has one org where they are owner; two simultaneous first loads still create one org; a second person gets a different org.
 
 ### S7 — Teams page · `feature/tm-01-teams`
@@ -406,7 +407,7 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 
 - [ ] S6a: sign-up / sign-in work; `/logs` requires login; gateway still public
 - [x] S6b: one `users` row per Clerk user; audit-column FKs on all tables
-- [ ] S6c: first visit creates user + org + owner membership, exactly once
+- [x] S6c: first visit creates user + org + owner membership, exactly once
 - [ ] S7: teams with budgets, org-scoped
 - [ ] S8: keys generated (shown once), hashed, listed by prefix, revocable
 - [ ] S9: gateway returns 401 for bad keys; provider never called for them
