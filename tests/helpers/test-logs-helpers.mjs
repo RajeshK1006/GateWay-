@@ -399,7 +399,7 @@ export async function readPricing(provider, modelName) {
   }
 }
 
-export async function fetchLogsPage(server, query = "") {
+export async function fetchAuthenticatedPage(server, pathname) {
   const { getClerkTestAuthHeaders } = await import(
     "./clerk-test-session.mjs"
   );
@@ -410,7 +410,7 @@ export async function fetchLogsPage(server, query = "") {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const authHeaders = await getClerkTestAuthHeaders();
-      const response = await fetch(`${server.baseUrl}/logs${query}`, {
+      const response = await fetch(`${server.baseUrl}${pathname}`, {
         headers: { accept: "text/html", ...authHeaders },
         cache: "no-store",
         signal: AbortSignal.timeout(30000),
@@ -432,6 +432,14 @@ export async function fetchLogsPage(server, query = "") {
       detail ? `\n--- next dev output ---\n${detail}` : ""
     }`,
   );
+}
+
+export async function fetchLogsPage(server, query = "") {
+  return fetchAuthenticatedPage(server, `/logs${query}`);
+}
+
+export async function fetchTeamsPage(server) {
+  return fetchAuthenticatedPage(server, "/teams");
 }
 
 export async function readLogSummary() {

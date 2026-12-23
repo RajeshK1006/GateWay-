@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** AU-01 (sign up / login, first login creates org) · TM-01 (teams + budgets) · KY-01 (keys: show once, list prefix only, revoke) · GW-02 (gateway key auth) · SD-01 (seed script)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev`. At the end of the week: promote `dev → main → qa → uat → prod`, then deploy.
-> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged into `dev` via PR #13 (`10f689b`); S6c implemented on `feature/au-01-org-provisioning` (PR into `dev` pending review); next is S7. Update this file's checklist as slices merge.
+> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged into `dev` via PR #13 (`10f689b`); S6c implemented on `feature/au-01-org-provisioning` (PR into `dev` pending review); S7 implemented on `feature/tm-01-teams` (PR into `dev` pending review). Update this file's checklist as slices merge.
 
 ---
 
@@ -307,9 +307,11 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### S7 — Teams page · `feature/tm-01-teams`
 
+- **Status:** done on `feature/tm-01-teams` (PR into `dev` pending review); `0006_teams` applied in DEV only. `zod` installed in this slice.
 - **Delivers:** `teams` table (`0006_teams`, plus the `memberships.team_id` FK); `/teams` page: list teams with budgets, create a team (name + monthly budget INR); nav link.
 - **Rules:** create/list scoped to the session's `org_id`; server-side validation with Zod (approved 2026-12-22; install it in this slice); restrained UI per `AGENTS.md` section 9.
-- **Done when:** you create "Platform" with ₹5,000 and see it listed; another user cannot see or modify it; invalid input shows a clear error.
+- **Implemented:** owners create teams with trimmed name 1–60 chars and INR budget ₹1–₹1,00,00,000 (max 2 decimals, canonical decimal string stored in `numeric(12,2)`); duplicate names rejected case-insensitively within the org in the data layer (no DB unique constraint); non-owners get a clear "not allowed" error; `org_id`/`user_id` only from `getCurrentMembership()`; `/teams` re-checks auth and lists only the session org's teams, newest first. No edit/delete, plan limits or spend/budget enforcement in this slice.
+- **Done when:** you create "Platform" with ₹5,000 and see it listed; another user cannot see or modify it; invalid input shows a clear error. (Verified in DEV with the E2E Clerk user's org; manual sign-in with the maintainer's own account not performed because no non-test Clerk credentials are available locally.)
 
 ### S8 — API keys · `feature/ky-01-api-keys`
 
@@ -408,7 +410,7 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 - [ ] S6a: sign-up / sign-in work; `/logs` requires login; gateway still public
 - [x] S6b: one `users` row per Clerk user; audit-column FKs on all tables
 - [x] S6c: first visit creates user + org + owner membership, exactly once
-- [ ] S7: teams with budgets, org-scoped
+- [x] S7: teams with budgets, org-scoped
 - [ ] S8: keys generated (shown once), hashed, listed by prefix, revocable
 - [ ] S9: gateway returns 401 for bad keys; provider never called for them
 - [ ] S10: log rows carry org/team/key; `/logs` shows only your org
@@ -421,5 +423,5 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 1. **Auth provider:** Clerk development instance (not Better Auth).
 2. **Audit-column FKs:** add `created_by`/`updated_by` → `users.id` on **all** tables, including `models` and `request_logs`, in S6b via `0004_audit_user_fks` (§4).
 3. **Unique-constraint exceptions:** approved — `users.clerk_user_id`, `memberships(org_id, user_id)`, `api_keys.key_hash` (confirm again in S8); recorded in `docs/database.md`.
-4. **New dependencies:** approved — `@clerk/nextjs` and `@clerk/testing` (installed in S6a); Zod approved for the slice that first uses it (S7; not installed in S6a).
+4. **New dependencies:** approved — `@clerk/nextjs` and `@clerk/testing` (installed in S6a); Zod approved for the slice that first uses it (installed 2026-12-23 in S7).
 5. **Slice split:** S6a Clerk wiring only; S6b `users` + audit FKs; S6c orgs + memberships + first-visit org provisioning; migrations renumbered `0003`–`0007` (§4, §6).
