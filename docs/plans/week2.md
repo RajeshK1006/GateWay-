@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** AU-01 (sign up / login, first login creates org) · TM-01 (teams + budgets) · KY-01 (keys: show once, list prefix only, revoke) · GW-02 (gateway key auth) · SD-01 (seed script)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev`. At the end of the week: promote `dev → main → qa → uat → prod`, then deploy.
-> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged into `dev` via PR #13 (`10f689b`); S6c implemented on `feature/au-01-org-provisioning` (PR into `dev` pending review); S7 implemented on `feature/tm-01-teams` (PR into `dev` pending review). Update this file's checklist as slices merge.
+> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged into `dev` via PR #13 (`10f689b`); S6c/S7 merged into `dev` via PR #14 (`2909eac`); S8 implemented on `feature/ky-01-api-keys` (PR into `dev` pending review). Update this file's checklist as slices merge.
 
 ---
 
@@ -163,7 +163,7 @@ Each unique constraint below is a **data-correctness** exception, like the exist
 
 - `users.clerk_user_id`: stops two `users` rows (and two orgs) being created when two tabs load at once on first visit.
 - `memberships(org_id, user_id)`: one membership per person per org.
-- `api_keys.key_hash`: the gateway looks keys up by hash, so the result must be exactly one row. Confirm again before generating the S8 migration.
+- `api_keys.key_hash`: the gateway looks keys up by hash, so the result must be exactly one row. Confirmed again 2026-12-25 before generating the S8 migration.
 
 ### Audit-column FKs (decided 2026-12-22)
 
@@ -315,9 +315,11 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### S8 — API keys · `feature/ky-01-api-keys`
 
-- **Delivers:** `api_keys` table (`0007_api_keys`, **unique `key_hash`** — confirm again before generating); `/keys` page: generate a key for a team (shown once), list by prefix, revoke.
+- **Status:** done on `feature/ky-01-api-keys` (PR into `dev` pending review); `0007_api_keys` applied in DEV only; `api_keys_key_hash_unique` confirmed again 2026-12-25.
+- **Delivers:** `api_keys` table (`0007_api_keys`, **unique `key_hash`** — confirmed again before generating); `/keys` page: generate a key for a team (shown once), list by prefix, revoke.
 - **Rules:** store only sha256 hash + prefix; the full key never logged, never stored, never sent again; revoke = set `revoked_at` (no delete); all actions org-scoped; `rpm_limit` stored now and enforced in Week 3.
-- **Done when:** the key appears exactly once; the database contains only the hash; the list shows prefixes; revoke works; another org can't see or revoke it.
+- **Implemented:** key format `gw_live_` + `randomBytes(32).toString("base64url")` (only `node:crypto`), sha256 hex hash stored, 12-char prefix listed; `rpm_limit = 60` stored; app-level origin/role checks are owner-only using session `org_id`/`user_id` (form org ids ignored); team must belong to the session org; post-create panel shows the key once with the copy-now warning, Copy + Done clears it; two-step revoke sets `revoked_at`, repeat is a no-op; other-org keys are not found; no key edit/delete; `/keys` re-checks auth in server code and shows an empty-teams state linking to `/teams`.
+- **Done when:** the key appears exactly once; the database contains only the hash; the list shows prefixes; revoke works; another org can't see or revoke it. (Verified in DEV with node tests, Playwright desktop/mobile and manual browser checks; manual sign-in with the maintainer's own account not performed because no non-test Clerk credentials are available locally.)
 
 ### S9 — Gateway key check (GW-02) · `feature/gw-02-key-auth`
 
@@ -411,7 +413,7 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 - [x] S6b: one `users` row per Clerk user; audit-column FKs on all tables
 - [x] S6c: first visit creates user + org + owner membership, exactly once
 - [x] S7: teams with budgets, org-scoped
-- [ ] S8: keys generated (shown once), hashed, listed by prefix, revocable
+- [x] S8: keys generated (shown once), hashed, listed by prefix, revocable
 - [ ] S9: gateway returns 401 for bad keys; provider never called for them
 - [ ] S10: log rows carry org/team/key; `/logs` shows only your org
 - [ ] Seed: 30 days of demo traffic in DEV, removable
