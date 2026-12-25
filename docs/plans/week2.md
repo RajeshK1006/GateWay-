@@ -266,7 +266,7 @@ sequenceDiagram
 
 **Check order** (from the gateway contract): **key → rate limit (Week 3) → budget (Week 3) → model lookup → forward.** The key is checked **before** the body is read, so an unauthenticated caller learns nothing about the body rules or the model list.
 
-**What gets logged for a 401:** an unknown key has no org/team/key, so those columns stay empty. A revoked key is known, so its org, team and key IDs are recorded. The key itself is never logged.
+**What gets logged for a 401:** S9 records every 401 with status 401, 0 tokens, cost 0, `model`/`provider` NULL and **empty** `org_id`/`team_id`/`key_id`, because ownership is not wired into the logger until S10. In S10 a revoked key (which is known) will be attributed to its org, team and key IDs; unknown/malformed keys stay empty. The key itself is never logged.
 
 ### 5.5 Who sees what on `/logs` (S10)
 
@@ -323,9 +323,11 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### S9 — Gateway key check (GW-02) · `feature/gw-02-key-auth`
 
+- **Status:** done on `feature/gw-02-key-auth` (PR into `dev` pending review); no migration/schema change.
 - **Delivers:** `Authorization: Bearer gw_live_...` required; hash → `api_keys` lookup (with the retry helper) → `org_id`, `team_id`, `key_id`; `401 invalid_api_key` for missing, malformed, unknown or revoked keys; `503 key_lookup_unavailable` if the database is unreachable after the retry; provider never called on any rejection.
-- **Also:** `scripts/try-gateway.mjs` reads the key from env (`GATEWAY_API_KEY`); every gateway test suite now sends a valid test key.
-- **Done when:** a real key → 200; no key / wrong key / revoked key → 401 with the OpenAI error shape; all suites green.
+- **Also:** `scripts/try-gateway.mjs` reads the key from env (`GATEWAY_API_KEY`, clear exit message when missing, no fallback); every gateway test suite now sends a valid test key from the shared `tests/helpers/gateway-test-key.mjs` (`test_s9_` data cleaned up in FK order).
+- **Implemented:** key check runs before reading the body or model lookup; `src/lib/keys/parse.ts` validates case-insensitive `Bearer` + exactly one space and the exact generated format built from `generate.ts` constants; malformed keys return 401 without a DB query; `findActiveApiKeyByHash()` selects only non-secret ownership ids/revoked state with `withDbRetry`; all 401s share the exact OpenAI `invalid_api_key` shape/message and never echo the key; lookup failure → 503 `key_lookup_unavailable` with safe `[gateway] key lookup failed (...)` log; every 401/503 is logged via `after()` with status, 0 tokens, cost 0, null model/provider and empty org/team/key until S10; valid keys use the unchanged routing/forwarding flow. No key material in logs or response bodies.
+- **Done when:** a real key → 200; no key / wrong key / revoked key → 401 with the OpenAI error shape; all suites green. (Verified in DEV with node suites, lint/types/build, Playwright and manual `try-gateway`/curl checks; key values never printed.)
 
 ### S10 — Logs carry org/team/key · `feature/gw-08-log-ownership`
 
@@ -414,7 +416,7 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 - [x] S6c: first visit creates user + org + owner membership, exactly once
 - [x] S7: teams with budgets, org-scoped
 - [x] S8: keys generated (shown once), hashed, listed by prefix, revocable
-- [ ] S9: gateway returns 401 for bad keys; provider never called for them
+- [x] S9: gateway returns 401 for bad keys; provider never called for them
 - [ ] S10: log rows carry org/team/key; `/logs` shows only your org
 - [ ] Seed: 30 days of demo traffic in DEV, removable
 - [ ] Promoted `dev → main → qa → uat → prod`

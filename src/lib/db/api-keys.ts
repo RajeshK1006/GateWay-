@@ -22,6 +22,12 @@ export type CreateApiKeyResult = {
   apiKey: ApiKeyRecord;
 };
 
+export type ActiveApiKeyRecord = {
+  keyId: string;
+  orgId: string | null;
+  teamId: string | null;
+};
+
 export class TeamNotFoundError extends Error {
   constructor() {
     super("Team not found.");
@@ -78,6 +84,43 @@ function isUniqueViolation(error: unknown): boolean {
   }
 
   return false;
+}
+
+/**
+ * Find an active (unrevoked) API key by its sha256 hash.
+ *
+ * Returns only the non-secret ownership identifiers; key_hash is used for the
+ * lookup filter and never selected or returned. A missing, revoked or
+ * not-found key returns null.
+ */
+export async function findActiveApiKeyByHash(
+  hash: string,
+): Promise<ActiveApiKeyRecord | null> {
+  const db = requireDb();
+
+  const rows = await withDbRetry(async () =>
+    db
+      .select({
+        id: apiKeys.id,
+        orgId: apiKeys.orgId,
+        teamId: apiKeys.teamId,
+        revokedAt: apiKeys.revokedAt,
+      })
+      .from(apiKeys)
+      .where(eq(apiKeys.keyHash, hash))
+      .limit(1),
+  );
+
+  const row = rows[0];
+  if (!row || row.revokedAt) {
+    return null;
+  }
+
+  return {
+    keyId: row.id,
+    orgId: row.orgId,
+    teamId: row.teamId,
+  };
 }
 
 /**

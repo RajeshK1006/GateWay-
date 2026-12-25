@@ -1,6 +1,13 @@
 ﻿import OpenAI from "openai";
 
-const apiKey = process.env.GATEWAY_API_KEY ?? "local-test-key";
+const apiKey = process.env.GATEWAY_API_KEY?.trim();
+
+if (!apiKey) {
+  console.error(
+    "Set GATEWAY_API_KEY in .env.local: create a key on /keys",
+  );
+  process.exit(1);
+}
 
 const client = new OpenAI({
   baseURL: "http://localhost:3000/api/v1",

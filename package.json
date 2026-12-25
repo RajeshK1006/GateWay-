@@ -29,7 +29,8 @@
     "test:team-validation": "node --test tests/unit/test-team-validation.mjs",
     "test:teams": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-teams.mjs",
     "test:api-key-generate": "node --test tests/unit/test-api-key-generate.mjs",
-    "test:api-keys": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-api-keys.mjs"
+    "test:api-keys": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-api-keys.mjs",
+    "test:key-auth": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-key-auth.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.3",

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 export const API_KEY_PREFIX = "gw_live_";
 export const API_KEY_PREFIX_LENGTH = 12;
+export const API_KEY_BODY_LENGTH = 43;
 
 export type GeneratedApiKey = {
   key: string;

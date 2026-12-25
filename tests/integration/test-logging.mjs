@@ -4,6 +4,7 @@ import {
   calculateCostInr,
   parseUsdToInr,
 } from "../../src/lib/gateway/cost.ts";
+import { authHeaders } from "../helpers/gateway-test-key.mjs";
 import {
   assertRejectedLog,
   countLogs,
@@ -54,7 +55,7 @@ describe(
             { role: "user", content: "Reply with the single word: ok" },
           ],
         },
-        { "x-gw-user": tag, "x-gw-feature": "logging-test" },
+        { ...authHeaders(), "x-gw-user": tag, "x-gw-feature": "logging-test" },
       );
 
       assert.equal(result.status, 200);
@@ -99,7 +100,7 @@ describe(
       const result = await postJson(
         server.baseUrl,
         undefined,
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
         "{",
       );
 
@@ -118,7 +119,7 @@ describe(
       const result = await postJson(
         server.baseUrl,
         { messages: [] },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 400);
@@ -161,7 +162,7 @@ describe(
           model: "groq/openai/gpt-oss-20b",
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 200);
@@ -186,7 +187,7 @@ describe(
           model: "groq/openai/gpt-oss-20b",
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 503);
@@ -209,7 +210,7 @@ describe(
           model: "groq/openai/gpt-oss-20b",
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag, "x-gw-feature": feature },
+        { ...authHeaders(), "x-gw-user": tag, "x-gw-feature": feature },
       );
 
       assert.equal(result.status, 200);
@@ -234,7 +235,7 @@ describe(
           model,
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 200);
@@ -273,7 +274,7 @@ describe(
       stub.setMode("usage");
       const tag = `gw-test-privacy-${runId}`;
       const promptMarker = `PROMPT_MARKER_${runId}`;
-      const keyMarker = `gw_test_key_should_not_be_stored_${runId}`;
+      const keyMarker = authHeaders().authorization.slice("Bearer ".length);
 
       const result = await postJson(
         server.baseUrl,
@@ -282,8 +283,8 @@ describe(
           messages: [{ role: "user", content: promptMarker }],
         },
         {
+          ...authHeaders(),
           "x-gw-user": tag,
-          authorization: `Bearer ${keyMarker}`,
         },
       );
 
@@ -313,7 +314,7 @@ describe(
           model: "groq/openai/gpt-oss-20b",
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 502);
@@ -357,7 +358,7 @@ describe(
           model: "groq/openai/gpt-oss-20b",
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 200);
@@ -392,7 +393,7 @@ describe(
       await stub?.close();
     });
 
-    it("GW-05: missing database returns 503 model_lookup_unavailable and no log row is written", async () => {
+    it("GW-02: missing database returns 503 key_lookup_unavailable and no log row is written", async () => {
       stub.setMode("usage");
       const tag = `gw-test-no-db-${runId}`;
 
@@ -402,18 +403,22 @@ describe(
           model: "groq/openai/gpt-oss-20b",
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 503);
       assert.equal(result.json?.error?.type, "server_error");
-      assert.equal(result.json?.error?.code, "model_lookup_unavailable");
+      assert.equal(result.json?.error?.code, "key_lookup_unavailable");
       assert.equal(typeof result.json?.error?.message, "string");
       assert.equal(result.json.error.message.includes("DATABASE_URL"), false);
       assert.equal(result.json.error.message.includes("postgres"), false);
       assert.equal(stub.getRequestCount(), 0);
       assert.equal(await waitForNoLog(tag), true);
       assert.equal(server.getLogs().includes(logFailureMarker), false);
+      assert.ok(
+        server.getLogs().includes("[gateway] key lookup failed ("),
+        "expected a safe key lookup error reason in server logs",
+      );
     });
   },
 );
@@ -438,7 +443,7 @@ describe(
       await stub?.close();
     });
 
-    it("GW-05: lookup failure returns 503, skips the provider and the insert failure is isolated", async () => {
+    it("GW-02: key lookup failure returns 503, skips the provider and the insert failure is isolated", async () => {
       stub.setMode("usage");
       const tag = `gw-test-bad-db-${runId}`;
 
@@ -448,17 +453,17 @@ describe(
           model: "groq/openai/gpt-oss-20b",
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 503);
       assert.equal(result.json?.error?.type, "server_error");
-      assert.equal(result.json?.error?.code, "model_lookup_unavailable");
+      assert.equal(result.json?.error?.code, "key_lookup_unavailable");
       assert.equal(stub.getRequestCount(), 0);
       assert.ok(
         server
           .getLogs()
-          .includes("[gateway] model lookup failed (auth"),
+          .includes("[gateway] key lookup failed (auth"),
         "expected a safe lookup error reason in server logs",
       );
 
