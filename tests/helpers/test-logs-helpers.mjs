@@ -442,6 +442,10 @@ export async function fetchTeamsPage(server) {
   return fetchAuthenticatedPage(server, "/teams");
 }
 
+export async function fetchKeysPage(server) {
+  return fetchAuthenticatedPage(server, "/keys");
+}
+
 export async function readLogSummary() {
   const countRows = await sql.query(
     "select count(*)::int as count from public.request_logs",

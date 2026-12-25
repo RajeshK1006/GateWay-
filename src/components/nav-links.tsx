@@ -8,6 +8,7 @@ const links = [
   { href: "/", label: "Overview" },
   { href: "/logs", label: "Request logs" },
   { href: "/teams", label: "Teams" },
+  { href: "/keys", label: "API keys" },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {

@@ -257,6 +257,66 @@ export const memberships = pgTable(
 );
 
 /**
+ * API keys issued for a team inside an organization.
+ *
+ * Only a sha256 hash of the full key is stored; the full key is returned to
+ * the caller once at creation. The unique constraint on key_hash (approved
+ * data-correctness exception) makes gateway lookup return at most one row.
+ * All non-primary-key columns and audit columns stay nullable by project rule.
+ * `org_id`/`team_id` FKs use ON DELETE NO ACTION and audit FKs point at
+ * `users.id` with ON DELETE SET NULL. `rpm_limit` is stored now and enforced
+ * in Week 3; revoke sets `revoked_at` (no deletes).
+ */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id"),
+    teamId: uuid("team_id"),
+    name: text("name"),
+    keyHash: text("key_hash"),
+    prefix: text("prefix"),
+    rpmLimit: integer("rpm_limit"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdBy: bigint("created_by", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedBy: bigint("updated_by", { mode: "number" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    unique("api_keys_key_hash_unique").on(table.keyHash),
+    foreignKey({
+      name: "api_keys_org_id_orgs_id_fk",
+      columns: [table.orgId],
+      foreignColumns: [orgs.id],
+    })
+      .onDelete("no action")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "api_keys_team_id_teams_id_fk",
+      columns: [table.teamId],
+      foreignColumns: [teams.id],
+    })
+      .onDelete("no action")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "api_keys_created_by_users_id_fk",
+      columns: [table.createdBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+    foreignKey({
+      name: "api_keys_updated_by_users_id_fk",
+      columns: [table.updatedBy],
+      foreignColumns: [users.id],
+    })
+      .onDelete("set null")
+      .onUpdate("no action"),
+  ],
+);
+
+/**
  * One row per gateway request.
  *
  * This table stores metadata only: no prompt/response content, headers, API
