@@ -4,6 +4,7 @@ import {
   calculateCostInr,
   parseUsdToInr,
 } from "../../src/lib/gateway/cost.ts";
+import { authHeaders } from "../helpers/gateway-test-key.mjs";
 import {
   assertRejectedLog,
   countLogs,
@@ -88,6 +89,7 @@ describe(
       };
 
       const result = await postJson(server.baseUrl, payload, {
+        ...authHeaders(),
         "x-gw-user": `gw-test-routing-forward-${runId}`,
       });
 
@@ -112,6 +114,7 @@ describe(
       };
 
       const result = await postJson(server.baseUrl, payload, {
+        ...authHeaders(),
         "x-gw-user": `gw-test-routing-split-${runId}`,
       });
 
@@ -134,7 +137,7 @@ describe(
           model: PREFIXED_20B,
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag, "x-gw-feature": "routing-test" },
+        { ...authHeaders(), "x-gw-user": tag, "x-gw-feature": "routing-test" },
       );
 
       assert.equal(result.status, 200);
@@ -183,7 +186,7 @@ describe(
           model: "groq/does-not-exist",
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       await assertModelNotFound(result, "groq/does-not-exist", validIds);
@@ -206,7 +209,7 @@ describe(
             model,
             messages: [{ role: "user", content: "hi" }],
           },
-          { "x-gw-user": tag },
+          { ...authHeaders(), "x-gw-user": tag },
         );
 
         await assertModelNotFound(result, model, validIds);
@@ -223,10 +226,14 @@ describe(
       stub.reset();
       const requestedModel = `foo/${MODEL_20B}`;
 
-      const result = await postJson(server.baseUrl, {
-        model: requestedModel,
-        messages: [{ role: "user", content: "hi" }],
-      });
+      const result = await postJson(
+        server.baseUrl,
+        {
+          model: requestedModel,
+          messages: [{ role: "user", content: "hi" }],
+        },
+        authHeaders(),
+      );
 
       await assertModelNotFound(result, requestedModel, validIds);
       assert.equal(stub.getRequestCount(), 0);
@@ -236,10 +243,14 @@ describe(
       stub.reset();
       const requestedModel = MODEL_20B;
 
-      const result = await postJson(server.baseUrl, {
-        model: requestedModel,
-        messages: [{ role: "user", content: "hi" }],
-      });
+      const result = await postJson(
+        server.baseUrl,
+        {
+          model: requestedModel,
+          messages: [{ role: "user", content: "hi" }],
+        },
+        authHeaders(),
+      );
 
       await assertModelNotFound(result, requestedModel, validIds);
       assert.equal(stub.getRequestCount(), 0);
@@ -267,7 +278,7 @@ describe(
       await stub?.close();
     });
 
-    it("GW-05: missing database returns 503 model_lookup_unavailable, skips the provider and writes no row", async () => {
+    it("GW-02: missing database returns 503 key_lookup_unavailable, skips the provider and writes no row", async () => {
       stub.setMode("usage");
       const tag = `gw-test-routing-no-db-${runId}`;
 
@@ -277,13 +288,13 @@ describe(
           model: PREFIXED_20B,
           messages: [{ role: "user", content: "hi" }],
         },
-        { "x-gw-user": tag },
+        { ...authHeaders(), "x-gw-user": tag },
       );
 
       assert.equal(result.status, 503);
       assert.deepEqual(Object.keys(result.json), ["error"]);
       assert.equal(result.json.error.type, "server_error");
-      assert.equal(result.json.error.code, "model_lookup_unavailable");
+      assert.equal(result.json.error.code, "key_lookup_unavailable");
       assert.equal(typeof result.json.error.message, "string");
       assert.equal(result.json.error.message.includes("DATABASE_URL"), false);
       assert.equal(result.json.error.message.includes("postgres"), false);
@@ -291,6 +302,10 @@ describe(
       assert.equal(stub.getRequestCount(), 0);
       assert.equal(await waitForNoLog(tag), true);
       assert.equal(await countLogs(tag), 0);
+      assert.ok(
+        server.getLogs().includes("[gateway] key lookup failed ("),
+        "expected a safe key lookup error reason in server logs",
+      );
     });
   },
 );

@@ -4,6 +4,7 @@ import {
   isProtectedRoute,
   isPublicRoute,
 } from "../../src/lib/auth/routes.ts";
+import { authHeaders } from "../helpers/gateway-test-key.mjs";
 import {
   postJson,
   runId,
@@ -146,6 +147,7 @@ describe(
       const response = await fetchNoRedirect("/api/v1/chat/completions", {
         method: "POST",
         headers: {
+          ...authHeaders(),
           "content-type": "application/json",
           "x-gw-user": tag,
         },
@@ -162,7 +164,7 @@ describe(
       const result = await postJson(
         server.baseUrl,
         { messages: [] },
-        { "x-gw-user": `${tag}-post` },
+        { ...authHeaders(), "x-gw-user": `${tag}-post` },
       );
 
       assert.equal(result.status, 400);
