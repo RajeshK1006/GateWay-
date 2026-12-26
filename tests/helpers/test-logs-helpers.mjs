@@ -14,6 +14,10 @@ import { createServer as createNetServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { neon } from "@neondatabase/serverless";
+import {
+  getClerkTestAuthHeaders,
+  getClerkTestUser,
+} from "./clerk-test-session.mjs";
 
 export const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -367,15 +371,31 @@ export async function postJson(baseUrl, payload, headers = {}, rawBody) {
   };
 }
 
-export function assertRejectedLog(row, expectedStatus) {
+export function assertRejectedLog(row, expectedStatus, expectedOwnership) {
   assert.ok(row, "expected a request_logs row");
   assert.equal(row.status, expectedStatus);
   assert.equal(row.prompt_tokens, 0);
   assert.equal(row.completion_tokens, 0);
   assert.equal(row.cost_inr, "0.000000");
-  assert.equal(row.org_id, null);
-  assert.equal(row.team_id, null);
-  assert.equal(row.key_id, null);
+
+  if (expectedOwnership === null) {
+    assert.equal(row.org_id, null);
+    assert.equal(row.team_id, null);
+    assert.equal(row.key_id, null);
+    return;
+  }
+
+  assert.ok(
+    expectedOwnership &&
+      typeof expectedOwnership === "object" &&
+      Object.hasOwn(expectedOwnership, "orgId") &&
+      Object.hasOwn(expectedOwnership, "teamId") &&
+      Object.hasOwn(expectedOwnership, "keyId"),
+    "assertRejectedLog requires expectedOwnership { orgId, teamId, keyId } or null",
+  );
+  assert.equal(row.org_id, expectedOwnership.orgId);
+  assert.equal(row.team_id, expectedOwnership.teamId);
+  assert.equal(row.key_id, expectedOwnership.keyId);
 }
 
 /**
@@ -400,9 +420,6 @@ export async function readPricing(provider, modelName) {
 }
 
 export async function fetchAuthenticatedPage(server, pathname) {
-  const { getClerkTestAuthHeaders } = await import(
-    "./clerk-test-session.mjs"
-  );
   let lastError;
 
   // Neon can occasionally take longer to answer the first request after an
@@ -446,16 +463,40 @@ export async function fetchKeysPage(server) {
   return fetchAuthenticatedPage(server, "/keys");
 }
 
-export async function readLogSummary() {
+export async function getE2eOwnerOrg(server) {
+  const { findOwnerMembershipByClerkUserId } = await import(
+    "./request-log-fixtures.mjs"
+  );
+  const { id: clerkUserId } = await getClerkTestUser();
+  let owner = await findOwnerMembershipByClerkUserId(sql, clerkUserId);
+
+  if (!owner && server) {
+    // A signed-in `/logs` visit provisions the E2E user's row and owned org.
+    await fetchLogsPage(server);
+    owner = await findOwnerMembershipByClerkUserId(sql, clerkUserId);
+  }
+
+  if (!owner) {
+    throw new Error("Unable to resolve the E2E user's owned org in DEV.");
+  }
+
+  return owner;
+}
+
+export async function readLogSummary(orgId) {
+  assert.ok(orgId, "readLogSummary requires an orgId");
   const countRows = await sql.query(
-    "select count(*)::int as count from public.request_logs",
+    "select count(*)::int as count from public.request_logs where org_id = $1",
+    [orgId],
   );
   const rows = await sql.query(
     `select id, model, status, prompt_tokens, completion_tokens, latency_ms,
             created_at
        from public.request_logs
+      where org_id = $1
       order by id desc
       limit 50`,
+    [orgId],
   );
 
   return { count: countRows[0]?.count ?? 0, rows };
@@ -486,6 +527,7 @@ export function assertPageShell(html) {
 export function assertTableHeadings(html) {
   assert.ok(html.includes("Timestamp"));
   assert.ok(html.includes("Model"));
+  assert.ok(html.includes("Team"));
   assert.ok(html.includes("Status"));
   assert.ok(html.includes("Prompt tokens"));
   assert.ok(html.includes("Completion tokens"));
@@ -493,12 +535,15 @@ export function assertTableHeadings(html) {
   assert.ok(html.includes("Latency"));
 }
 
-export async function readLogCostSummary() {
+export async function readLogCostSummary(orgId) {
+  assert.ok(orgId, "readLogCostSummary requires an orgId");
   const rows = await sql.query(
     `select cost_inr::text as cost_inr
        from public.request_logs
+      where org_id = $1
       order by id desc
       limit 50`,
+    [orgId],
   );
 
   return rows.map((row) => row.cost_inr);

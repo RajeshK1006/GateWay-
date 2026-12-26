@@ -15,6 +15,7 @@
     "test:auth": "node --env-file=.env.local --test tests/integration/test-auth.mjs",
     "test:logs": "node --env-file=.env.local --test --test-isolation=none --test-concurrency=1 tests/integration/test-logs.mjs tests/integration/test-log-filters.mjs",
     "test:log-filters": "node --env-file=.env.local --test tests/integration/test-log-filters.mjs",
+    "test:log-ownership": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-log-ownership.mjs",
     "test:errors": "node --env-file=.env.local --test tests/integration/test-errors.mjs",
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",

@@ -4,7 +4,10 @@ import {
   calculateCostInr,
   parseUsdToInr,
 } from "../../src/lib/gateway/cost.ts";
-import { authHeaders } from "../helpers/gateway-test-key.mjs";
+import {
+  authHeaders,
+  getGatewayTestOwnership,
+} from "../helpers/gateway-test-key.mjs";
 import {
   assertRejectedLog,
   countLogs,
@@ -21,6 +24,7 @@ import {
 
 const logFailureMarker =
   "[request-logging] failed to write request_logs row";
+const gatewayOwnership = getGatewayTestOwnership();
 
 if (!process.env.GROQ_API_KEY) {
   throw new Error(
@@ -87,9 +91,9 @@ describe(
       assert.ok(row.latency_ms >= 0);
       assert.equal(row.user_tag, tag);
       assert.equal(row.feature_tag, "logging-test");
-      assert.equal(row.org_id, null);
-      assert.equal(row.team_id, null);
-      assert.equal(row.key_id, null);
+      assert.equal(row.org_id, gatewayOwnership.orgId);
+      assert.equal(row.team_id, gatewayOwnership.teamId);
+      assert.equal(row.key_id, gatewayOwnership.keyId);
       assert.equal(row.created_by, null);
       assert.equal(row.updated_by, null);
     });
@@ -108,7 +112,7 @@ describe(
       assert.equal(result.json?.error?.code, "invalid_request");
 
       const row = await waitForLog(tag);
-      assertRejectedLog(row, 400);
+      assertRejectedLog(row, 400, gatewayOwnership);
       assert.equal(row.model, null);
       assert.equal(row.provider, null);
     });
@@ -126,7 +130,7 @@ describe(
       assert.equal(result.json?.error?.code, "invalid_request");
 
       const row = await waitForLog(tag);
-      assertRejectedLog(row, 400);
+      assertRejectedLog(row, 400, gatewayOwnership);
       assert.equal(row.model, null);
       assert.equal(row.provider, null);
     });
@@ -194,7 +198,7 @@ describe(
       assert.equal(result.json?.error?.code, "stub_error");
 
       const row = await waitForLog(tag);
-      assertRejectedLog(row, 503);
+      assertRejectedLog(row, 503, gatewayOwnership);
       assert.equal(row.model, "openai/gpt-oss-20b");
       assert.equal(row.provider, "groq");
     });
@@ -321,7 +325,7 @@ describe(
       assert.equal(result.json?.error?.code, "provider_unreachable");
 
       const row = await waitForLog(tag);
-      assertRejectedLog(row, 502);
+      assertRejectedLog(row, 502, gatewayOwnership);
       assert.equal(row.model, "openai/gpt-oss-20b");
       assert.equal(row.provider, "groq");
     });

@@ -6,6 +6,7 @@ import {
   getGatewayTestContext,
 } from "../helpers/gateway-test-key.mjs";
 import {
+  assertRejectedLog,
   createStubProvider,
   postJson,
   runId,
@@ -235,16 +236,9 @@ describe(
       assertInvalidApiKey(result);
 
       const row = await waitForLog(tag);
-      assert.ok(row, "expected a request_logs row for the 401 request");
-      assert.equal(row.status, 401);
-      assert.equal(row.prompt_tokens, 0);
-      assert.equal(row.completion_tokens, 0);
-      assert.equal(row.cost_inr, "0.000000");
+      assertRejectedLog(row, 401, null);
       assert.equal(row.model, null);
       assert.equal(row.provider, null);
-      assert.equal(row.org_id, null);
-      assert.equal(row.team_id, null);
-      assert.equal(row.key_id, null);
     });
   },
 );

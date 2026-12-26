@@ -11,6 +11,9 @@ export type RequestLogInput = {
   latencyMs: number;
   userTag: string | null;
   featureTag: string | null;
+  orgId?: string | null;
+  teamId?: string | null;
+  keyId?: string | null;
   /**
    * Raw upstream response body. Only `usage` is read from it; it is never
    * stored. Passing the buffer lets parsing happen inside `after()`.
@@ -129,6 +132,9 @@ export async function logRequest(input: RequestLogInput): Promise<void> {
 
     await withDbRetry(async () => {
       await db.insert(requestLogs).values({
+        orgId: input.orgId ?? null,
+        teamId: input.teamId ?? null,
+        keyId: input.keyId ?? null,
         model: input.model,
         provider: input.provider,
         promptTokens,

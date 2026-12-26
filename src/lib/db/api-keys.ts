@@ -22,10 +22,11 @@ export type CreateApiKeyResult = {
   apiKey: ApiKeyRecord;
 };
 
-export type ActiveApiKeyRecord = {
+export type ApiKeyLookupRecord = {
   keyId: string;
   orgId: string | null;
   teamId: string | null;
+  revoked: boolean;
 };
 
 export class TeamNotFoundError extends Error {
@@ -87,15 +88,17 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * Find an active (unrevoked) API key by its sha256 hash.
+ * Find an API key (active or revoked) by its sha256 hash.
  *
- * Returns only the non-secret ownership identifiers; key_hash is used for the
- * lookup filter and never selected or returned. A missing, revoked or
- * not-found key returns null.
+ * Returns only the non-secret ownership identifiers and revoked state;
+ * key_hash is used for the lookup filter and never selected or returned. A
+ * missing/unknown key returns null; a revoked key is returned with
+ * `revoked: true` so the caller can attribute its log row without accepting
+ * requests.
  */
-export async function findActiveApiKeyByHash(
+export async function findApiKeyByHash(
   hash: string,
-): Promise<ActiveApiKeyRecord | null> {
+): Promise<ApiKeyLookupRecord | null> {
   const db = requireDb();
 
   const rows = await withDbRetry(async () =>
@@ -112,7 +115,7 @@ export async function findActiveApiKeyByHash(
   );
 
   const row = rows[0];
-  if (!row || row.revokedAt) {
+  if (!row) {
     return null;
   }
 
@@ -120,6 +123,7 @@ export async function findActiveApiKeyByHash(
     keyId: row.id,
     orgId: row.orgId,
     teamId: row.teamId,
+    revoked: row.revokedAt !== null,
   };
 }
 

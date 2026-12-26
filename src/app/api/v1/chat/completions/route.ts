@@ -1,7 +1,7 @@
 ﻿import { after } from "next/server";
 import {
-  findActiveApiKeyByHash,
-  type ActiveApiKeyRecord,
+  findApiKeyByHash,
+  type ApiKeyLookupRecord,
 } from "@/lib/db/api-keys";
 import { describeDbError } from "@/lib/db/errors";
 import {
@@ -32,6 +32,15 @@ export async function POST(request: Request) {
   let logScheduled = false;
   let model: string | null = null;
   let provider: string | null = null;
+  let ownership: {
+    orgId: string | null;
+    teamId: string | null;
+    keyId: string | null;
+  } = {
+    orgId: null,
+    teamId: null,
+    keyId: null,
+  };
 
   const scheduleLog = (details: RequestLogDetails) => {
     if (logScheduled) {
@@ -47,6 +56,9 @@ export async function POST(request: Request) {
       latencyMs: Date.now() - startedAt,
       userTag,
       featureTag,
+      orgId: ownership.orgId,
+      teamId: ownership.teamId,
+      keyId: ownership.keyId,
     };
 
     try {
@@ -115,9 +127,9 @@ export async function POST(request: Request) {
       return invalidApiKey();
     }
 
-    let activeKey: ActiveApiKeyRecord | null;
+    let keyRecord: ApiKeyLookupRecord | null;
     try {
-      activeKey = await findActiveApiKeyByHash(hashApiKey(presentedKey));
+      keyRecord = await findApiKeyByHash(hashApiKey(presentedKey));
     } catch (error) {
       console.error(
         `[gateway] key lookup failed (${describeDbError(error)})`,
@@ -125,7 +137,15 @@ export async function POST(request: Request) {
       return keyLookupUnavailable();
     }
 
-    if (!activeKey) {
+    if (keyRecord) {
+      ownership = {
+        orgId: keyRecord.orgId,
+        teamId: keyRecord.teamId,
+        keyId: keyRecord.keyId,
+      };
+    }
+
+    if (!keyRecord || keyRecord.revoked) {
       return invalidApiKey();
     }
 

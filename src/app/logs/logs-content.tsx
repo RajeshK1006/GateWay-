@@ -21,6 +21,7 @@ import { LogsFilters } from "./logs-filters";
 import { RequestLogsTable } from "./request-logs-table";
 
 type LogsContentProps = {
+  orgId: string;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
@@ -95,8 +96,13 @@ function EmptyState({
 
   return (
     <StatePanel
-      title="No request logs yet"
-      description="Send a request through the gateway and it will appear here."
+      title="No requests yet"
+      description="Create an API key on /keys and send your first request."
+      action={
+        <Button asChild variant="outline" size="sm">
+          <Link href="/keys">Create an API key</Link>
+        </Button>
+      }
     />
   );
 }
@@ -188,7 +194,7 @@ function LogsPagination({
   );
 }
 
-export async function LogsContent({ searchParams }: LogsContentProps) {
+export async function LogsContent({ orgId, searchParams }: LogsContentProps) {
   const params = await searchParams;
   const page = parsePageNumber(params.page);
   const { filters, fromDate, toDateExclusive, invalidDateRange } =
@@ -199,11 +205,16 @@ export async function LogsContent({ searchParams }: LogsContentProps) {
 
   try {
     if (invalidDateRange) {
-      options = await getRequestLogsFilterOptions();
+      options = await getRequestLogsFilterOptions(orgId);
     } else {
       [options, result] = await Promise.all([
-        getRequestLogsFilterOptions(),
-        getRequestLogsPage({ page, filters, fromDate, toDateExclusive }),
+        getRequestLogsFilterOptions(orgId),
+        getRequestLogsPage(orgId, {
+          page,
+          filters,
+          fromDate,
+          toDateExclusive,
+        }),
       ]);
     }
   } catch (error) {
