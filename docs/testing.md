@@ -37,6 +37,7 @@ The final report for every task must include the items listed under "Report cont
 - **`/logs` fixture rule (S10):** every Node `/logs` suite and Playwright global setup must seed its own org's `test_s10_`-prefixed fixture rows through `tests/helpers/request-log-fixtures.mjs` before querying/asserting, scope any oracle SQL/pages to that same `org_id`, and delete its fixtures in `after()`/teardown. Tests must never rely on old unowned Week 1 rows or another org's rows; gateway ownership tests tag their requests with `test_s10_<runId>` so cleanup removes their log rows too.
 - **Playwright status (2026-12-12, updated 2026-12-26): installed and configured.** `@playwright/test@1.66.0` is a devDependency and Chromium is the only installed browser. Specs are `e2e/smoke.spec.ts`, `e2e/auth.spec.ts`, `e2e/teams.spec.ts` and `e2e/keys.spec.ts` (18 tests across two projects); `@clerk/testing` (approved 2026-12-22) is a devDependency for the Clerk E2E sign-in. Do not add other browsers, testing frameworks or CI workflow without explicit approval.
 - The existing `tests/integration/test-errors.mjs` headless-Chrome/CDP harness predates the Playwright policy and must not be extended. New UI/runtime work must use Playwright. It loads `.env.local` (`npm run test:errors`) so its temporary production build can render the Clerk-backed root layout.
+- Line endings are forced to LF via `.gitattributes`; `test-errors.mjs` depends on LF source files.
 
 ## Test file map
 
