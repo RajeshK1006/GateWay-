@@ -62,7 +62,7 @@ export function RequestLogsTable({ rows }: { rows: RequestLogRow[] }) {
   return (
     <div className="overflow-hidden rounded-lg border border-border">
       <Table
-        className="min-w-[860px]"
+        className="min-w-[960px]"
         containerProps={{
           role: "region",
           "aria-label": "Request logs table",
@@ -78,6 +78,9 @@ export function RequestLogsTable({ rows }: { rows: RequestLogRow[] }) {
             </TableHead>
             <TableHead scope="col" className={headCellClass}>
               Model
+            </TableHead>
+            <TableHead scope="col" className={headCellClass}>
+              Team
             </TableHead>
             <TableHead scope="col" className={headCellClass}>
               Status
@@ -115,6 +118,12 @@ export function RequestLogsTable({ rows }: { rows: RequestLogRow[] }) {
                 title={row.model ?? undefined}
               >
                 {row.model ?? "—"}
+              </TableCell>
+              <TableCell
+                className={`${bodyCellClass} max-w-[12rem] truncate`}
+                title={row.teamName ?? undefined}
+              >
+                {row.teamName ?? "—"}
               </TableCell>
               <TableCell className={bodyCellClass}>
                 <Badge

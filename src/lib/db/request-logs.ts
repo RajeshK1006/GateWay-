@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { withDbRetry } from "@/lib/db/errors";
-import { requestLogs } from "@/lib/db/schema";
+import { requestLogs, teams } from "@/lib/db/schema";
 import type { RequestLogFilters } from "@/lib/logs/filters";
 
 /**
@@ -26,6 +26,7 @@ const MAX_PAGE = 1_000_000;
 export type RequestLogRow = {
   id: number;
   model: string | null;
+  teamName: string | null;
   status: number | null;
   promptTokens: number | null;
   completionTokens: number | null;
@@ -83,9 +84,12 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&");
 }
 
-function buildWhereClause(query: RequestLogsQuery): SQL | undefined {
+function buildWhereClause(
+  orgId: string,
+  query: RequestLogsQuery,
+): SQL | undefined {
   const { filters, fromDate, toDateExclusive } = query;
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eq(requestLogs.orgId, orgId)];
 
   if (filters.model) {
     conditions.push(eq(requestLogs.model, filters.model));
@@ -128,6 +132,7 @@ function buildWhereClause(query: RequestLogsQuery): SQL | undefined {
  * handled by the caller.
  */
 export async function getRequestLogsPage(
+  orgId: string,
   query: RequestLogsQuery,
 ): Promise<RequestLogsPage | null> {
   const db = getDb();
@@ -145,6 +150,7 @@ export async function getRequestLogsPage(
       .select({
         id: requestLogs.id,
         model: requestLogs.model,
+        teamName: teams.name,
         status: requestLogs.status,
         promptTokens: requestLogs.promptTokens,
         completionTokens: requestLogs.completionTokens,
@@ -153,7 +159,8 @@ export async function getRequestLogsPage(
         createdAt: requestLogs.createdAt,
       })
       .from(requestLogs)
-      .where(buildWhereClause(query))
+      .leftJoin(teams, eq(requestLogs.teamId, teams.id))
+      .where(buildWhereClause(orgId, query))
       .orderBy(desc(requestLogs.id))
       .limit(REQUEST_LOGS_PAGE_SIZE + 1)
       .offset(offset),
@@ -173,7 +180,9 @@ export async function getRequestLogsPage(
  * offer values that currently exist. Returns `null` when the database is not
  * configured.
  */
-export async function getRequestLogsFilterOptions(): Promise<RequestLogsFilterOptions | null> {
+export async function getRequestLogsFilterOptions(
+  orgId: string,
+): Promise<RequestLogsFilterOptions | null> {
   const db = getDb();
 
   if (!db) {
@@ -185,12 +194,16 @@ export async function getRequestLogsFilterOptions(): Promise<RequestLogsFilterOp
       db
         .selectDistinct({ model: requestLogs.model })
         .from(requestLogs)
-        .where(isNotNull(requestLogs.model))
+        .where(
+          and(eq(requestLogs.orgId, orgId), isNotNull(requestLogs.model)),
+        )
         .orderBy(asc(requestLogs.model)),
       db
         .selectDistinct({ status: requestLogs.status })
         .from(requestLogs)
-        .where(isNotNull(requestLogs.status))
+        .where(
+          and(eq(requestLogs.orgId, orgId), isNotNull(requestLogs.status)),
+        )
         .orderBy(asc(requestLogs.status)),
     ]),
   );

@@ -174,10 +174,22 @@ test("home page renders and primary navigation works", async ({ page }) => {
       logsRegion.getByRole("columnheader", { name: "Cost" }),
     ).toBeVisible();
     await expect(
+      logsRegion.getByRole("columnheader", { name: "Team" }),
+    ).toBeVisible();
+    await expect(
       logsRegion.locator("thead tr").getByRole("columnheader"),
-    ).toHaveCount(7);
+    ).toHaveCount(8);
 
-    const costCells = logsRegion.locator("tbody tr td:nth-child(6)");
+    const headerTexts = await logsRegion
+      .locator("thead tr th")
+      .allTextContents();
+    const costColumnIndex = headerTexts.findIndex(
+      (text) => text.trim() === "Cost",
+    );
+    expect(costColumnIndex).toBeGreaterThanOrEqual(0);
+    const costCells = logsRegion.locator(
+      `tbody tr td:nth-child(${costColumnIndex + 1})`,
+    );
     if ((await costCells.count()) > 0) {
       await expect(costCells.first()).toHaveText(
         /^(—|₹0\.00|₹\d+(?:\.\d{1,4})?)$/,

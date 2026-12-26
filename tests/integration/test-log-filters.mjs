@@ -21,12 +21,17 @@ import {
 import {
   assertNoSecrets,
   fetchLogsPage,
+  getE2eOwnerOrg,
   PAGE_SIZE,
   readLogSummary,
   runId,
   sql,
   startNextServer,
 } from "../helpers/test-logs-helpers.mjs";
+import {
+  cleanupRequestLogFixtures,
+  seedRequestLogFixtures,
+} from "../helpers/request-log-fixtures.mjs";
 
 function formatIstDate(date) {
   // en-CA formats as YYYY-MM-DD, matching the date inputs.
@@ -54,16 +59,20 @@ function escapeLike(value) {
  * Independently compute the IDs the page should return for a filter set, using
  * the same IST-inclusive and newest-first rules as the application.
  */
-async function expectedLogIds({
-  model = null,
-  status = null,
-  from = null,
-  to = null,
-  q = null,
-  page = 1,
-} = {}) {
-  const conditions = [];
-  const params = [];
+async function expectedLogIds(
+  orgId,
+  {
+    model = null,
+    status = null,
+    from = null,
+    to = null,
+    q = null,
+    page = 1,
+  } = {},
+) {
+  assert.ok(orgId, "expectedLogIds requires an orgId");
+  const params = [orgId];
+  const conditions = [`org_id = $${params.length}`];
 
   if (model !== null) {
     params.push(model);
@@ -93,7 +102,7 @@ async function expectedLogIds({
     );
   }
 
-  const where = conditions.length ? ` where ${conditions.join(" and ")}` : "";
+  const where = ` where ${conditions.join(" and ")}`;
   params.push(PAGE_SIZE);
   const limitIndex = params.length;
   params.push((page - 1) * PAGE_SIZE);
@@ -132,7 +141,8 @@ async function fetchFilteredLogs(server, values) {
   return { ...result, ids: parseLogIds(result.html) };
 }
 
-async function readFilterContext() {
+async function readFilterContext(orgId) {
+  assert.ok(orgId, "readFilterContext requires an orgId");
   const [
     newestRows,
     modelRows,
@@ -144,28 +154,35 @@ async function readFilterContext() {
     sql.query(
       `select id, model, status, user_tag, feature_tag, created_at
          from public.request_logs
+        where org_id = $1
         order by id desc
         limit 1`,
+      [orgId],
     ),
     sql.query(
       `select distinct model from public.request_logs
-        where model is not null order by model`,
+        where org_id = $1 and model is not null order by model`,
+      [orgId],
     ),
     sql.query(
       `select distinct status from public.request_logs
-        where status is not null order by status`,
+        where org_id = $1 and status is not null order by status`,
+      [orgId],
     ),
     sql.query(
       `select id, model from public.request_logs
-        where model is not null order by id desc limit 1`,
+        where org_id = $1 and model is not null order by id desc limit 1`,
+      [orgId],
     ),
     sql.query(
       `select id, user_tag from public.request_logs
-        where user_tag is not null order by id desc limit 1`,
+        where org_id = $1 and user_tag is not null order by id desc limit 1`,
+      [orgId],
     ),
     sql.query(
       `select id, feature_tag from public.request_logs
-        where feature_tag is not null order by id desc limit 1`,
+        where org_id = $1 and feature_tag is not null order by id desc limit 1`,
+      [orgId],
     ),
   ]);
 
@@ -196,7 +213,7 @@ async function readFilterContext() {
           value: latestFeatureTag[0].feature_tag,
         }
       : null,
-    allIds: await expectedLogIds(),
+    allIds: await expectedLogIds(orgId),
   };
 }
 
@@ -207,24 +224,35 @@ describe(
     let server;
     let summary;
     let filtersData;
+    let orgId;
+    let fixturePrefix;
 
     before(async () => {
-      summary = await readLogSummary();
-      filtersData = await readFilterContext();
       server = await startNextServer();
+      const owner = await getE2eOwnerOrg(server);
+      orgId = owner.orgId;
+
+      const seeded = await seedRequestLogFixtures(sql, {
+        orgId,
+        fixtureRunId: runId,
+        label: "log_filters",
+        count: 55,
+      });
+      fixturePrefix = seeded.prefix;
+
+      summary = await readLogSummary(orgId);
+      filtersData = await readFilterContext(orgId);
     });
 
     after(async () => {
+      await cleanupRequestLogFixtures(sql, fixturePrefix);
       await server?.stop();
     });
 
     it("DB-03: model filter returns exactly that model", async () => {
-      if (filtersData.models.length === 0) {
-        return;
-      }
-
+      assert.ok(filtersData.models.length > 0);
       const model = filtersData.models[0];
-      const expected = await expectedLogIds({ model });
+      const expected = await expectedLogIds(orgId, { model });
       const result = await fetchFilteredLogs(server, { model });
 
       assert.equal(result.status, 200);
@@ -235,12 +263,9 @@ describe(
     });
 
     it("DB-03: status filter returns exactly that status", async () => {
-      if (filtersData.statuses.length === 0) {
-        return;
-      }
-
+      assert.ok(filtersData.statuses.length > 0);
       const status = filtersData.statuses[0];
-      const expected = await expectedLogIds({ status });
+      const expected = await expectedLogIds(orgId, { status });
       const result = await fetchFilteredLogs(server, { status });
 
       assert.equal(result.status, 200);
@@ -250,12 +275,10 @@ describe(
     });
 
     it("DB-03: from date uses inclusive IST start-of-day", async () => {
-      if (!filtersData.newest) {
-        return;
-      }
+      assert.ok(filtersData.newest, "expected at least one seeded log row");
 
       const from = formatIstDate(filtersData.newest.createdAt);
-      const expected = await expectedLogIds({ from });
+      const expected = await expectedLogIds(orgId, { from });
       const result = await fetchFilteredLogs(server, { from });
 
       assert.equal(result.status, 200);
@@ -264,12 +287,10 @@ describe(
     });
 
     it("DB-03: to date includes the whole selected IST day", async () => {
-      if (!filtersData.newest) {
-        return;
-      }
+      assert.ok(filtersData.newest, "expected at least one seeded log row");
 
       const to = formatIstDate(filtersData.newest.createdAt);
-      const expected = await expectedLogIds({ to });
+      const expected = await expectedLogIds(orgId, { to });
       const result = await fetchFilteredLogs(server, { to });
 
       assert.equal(result.status, 200);
@@ -278,12 +299,10 @@ describe(
     });
 
     it("DB-03: from and to on the same day are both inclusive", async () => {
-      if (!filtersData.newest) {
-        return;
-      }
+      assert.ok(filtersData.newest, "expected at least one seeded log row");
 
       const date = formatIstDate(filtersData.newest.createdAt);
-      const expected = await expectedLogIds({ from: date, to: date });
+      const expected = await expectedLogIds(orgId, { from: date, to: date });
       const result = await fetchFilteredLogs(server, { from: date, to: date });
 
       assert.equal(result.status, 200);
@@ -293,11 +312,9 @@ describe(
 
     it("DB-03: search matches model names", async () => {
       const sample = filtersData.modelSample;
-      if (!sample) {
-        return;
-      }
+      assert.ok(sample, "expected a seeded model sample");
 
-      const expected = await expectedLogIds({ q: sample.value });
+      const expected = await expectedLogIds(orgId, { q: sample.value });
       const result = await fetchFilteredLogs(server, { q: sample.value });
 
       assert.equal(result.status, 200);
@@ -310,11 +327,9 @@ describe(
 
     it("DB-03: search matches user tags", async () => {
       const sample = filtersData.userTagSample;
-      if (!sample) {
-        return;
-      }
+      assert.ok(sample, "expected a seeded user tag sample");
 
-      const expected = await expectedLogIds({ q: sample.value });
+      const expected = await expectedLogIds(orgId, { q: sample.value });
       const result = await fetchFilteredLogs(server, { q: sample.value });
 
       assert.equal(result.status, 200);
@@ -327,11 +342,9 @@ describe(
 
     it("DB-03: search matches feature tags", async () => {
       const sample = filtersData.featureTagSample;
-      if (!sample) {
-        return;
-      }
+      assert.ok(sample, "expected a seeded feature tag sample");
 
-      const expected = await expectedLogIds({ q: sample.value });
+      const expected = await expectedLogIds(orgId, { q: sample.value });
       const result = await fetchFilteredLogs(server, { q: sample.value });
 
       assert.equal(result.status, 200);
@@ -344,15 +357,17 @@ describe(
 
     it("DB-03: search treats %, _ and backslash literally", async () => {
       for (const term of ["%", "_", "\\"]) {
-        const expected = await expectedLogIds({ q: term });
+        const expected = await expectedLogIds(orgId, { q: term });
         const result = await fetchFilteredLogs(server, { q: term });
 
         assert.equal(result.status, 200);
         assert.deepEqual(result.ids, expected, `literal search for ${term}`);
 
-        // If no row contains the literal character, an unescaped wildcard
-        // would incorrectly return the whole table.
-        if (expected.length < summary.count) {
+        // If a term matches fewer rows than a full page, an unescaped wildcard
+        // would incorrectly return the whole table. Seeded fixture tags all
+        // contain the `test_s10_` prefix, so a literal `_` legitimately matches
+        // every fixture row.
+        if (expected.length < summary.count && expected.length < PAGE_SIZE) {
           assert.notDeepEqual(result.ids, filtersData.allIds);
         }
       }
@@ -360,9 +375,10 @@ describe(
 
     it("DB-03: combined filters are applied with AND", async () => {
       const row = filtersData.newest;
-      if (!row || !row.model || row.status === null || !row.userTag) {
-        return;
-      }
+      assert.ok(
+        row && row.model && row.status !== null && row.userTag,
+        "expected a seeded row with model, status and user tag",
+      );
 
       const date = formatIstDate(row.createdAt);
       const values = {
@@ -372,7 +388,7 @@ describe(
         to: date,
         q: row.userTag,
       };
-      const expected = await expectedLogIds(values);
+      const expected = await expectedLogIds(orgId, values);
       const result = await fetchFilteredLogs(server, values);
 
       assert.equal(result.status, 200);
@@ -414,9 +430,7 @@ describe(
     });
 
     it("DB-03: from later than to reports an invalid range and returns no rows", async () => {
-      if (!filtersData.newest) {
-        return;
-      }
+      assert.ok(filtersData.newest, "expected at least one seeded log row");
 
       const from = formatIstDate(filtersData.newest.createdAt);
       const earlier = new Date(
@@ -434,12 +448,9 @@ describe(
     });
 
     it("DB-03: pagination keeps the active filters", async () => {
-      if (filtersData.statuses.length === 0) {
-        return;
-      }
-
+      assert.ok(filtersData.statuses.length > 0);
       const status = filtersData.statuses[0];
-      const expected = await expectedLogIds({ status, page: 2 });
+      const expected = await expectedLogIds(orgId, { status, page: 2 });
       const result = await fetchFilteredLogs(server, { status, page: 2 });
 
       assert.equal(result.status, 200);

@@ -4,7 +4,10 @@ import {
   calculateCostInr,
   parseUsdToInr,
 } from "../../src/lib/gateway/cost.ts";
-import { authHeaders } from "../helpers/gateway-test-key.mjs";
+import {
+  authHeaders,
+  getGatewayTestOwnership,
+} from "../helpers/gateway-test-key.mjs";
 import {
   assertRejectedLog,
   countLogs,
@@ -22,6 +25,7 @@ const MODEL_20B = "openai/gpt-oss-20b";
 const MODEL_120B = "openai/gpt-oss-120b";
 const PREFIXED_20B = `groq/${MODEL_20B}`;
 const PREFIXED_120B = `groq/${MODEL_120B}`;
+const gatewayOwnership = getGatewayTestOwnership();
 
 async function readValidGroqModelIds() {
   const rows = await sql.query(
@@ -193,7 +197,7 @@ describe(
       assert.equal(stub.getRequestCount(), 0);
 
       const row = await waitForLog(tag);
-      assertRejectedLog(row, 400);
+      assertRejectedLog(row, 400, gatewayOwnership);
       assert.equal(row.model, "groq/does-not-exist");
       assert.equal(row.provider, null);
     });
@@ -216,7 +220,7 @@ describe(
         assert.equal(stub.getRequestCount(), 0);
 
         const row = await waitForLog(tag);
-        assertRejectedLog(row, 400);
+        assertRejectedLog(row, 400, gatewayOwnership);
         assert.equal(row.model, model);
         assert.equal(row.provider, null);
       }

@@ -6,11 +6,18 @@ import {
   assertPageShell,
   assertTableHeadings,
   fetchLogsPage,
+  getE2eOwnerOrg,
   readLogCostSummary,
   readLogSummary,
+  runId,
+  sql,
   startNextServer,
   wrongPasswordDatabaseUrl,
 } from "../helpers/test-logs-helpers.mjs";
+import {
+  cleanupRequestLogFixtures,
+  seedRequestLogFixtures,
+} from "../helpers/request-log-fixtures.mjs";
 
 describe(
   "request logs page (read-only, DEV database)",
@@ -18,13 +25,27 @@ describe(
   () => {
     let server;
     let summary;
+    let orgId;
+    let fixturePrefix;
 
     before(async () => {
-      summary = await readLogSummary();
       server = await startNextServer();
+      const owner = await getE2eOwnerOrg(server);
+      orgId = owner.orgId;
+
+      const seeded = await seedRequestLogFixtures(sql, {
+        orgId,
+        fixtureRunId: runId,
+        label: "logs_page",
+        count: 55,
+      });
+      fixturePrefix = seeded.prefix;
+
+      summary = await readLogSummary(orgId);
     });
 
     after(async () => {
+      await cleanupRequestLogFixtures(sql, fixturePrefix);
       await server?.stop();
     });
 
@@ -36,7 +57,12 @@ describe(
       assertNoSecrets(result.html);
 
       if (summary.count === 0) {
-        assert.ok(result.html.includes("No request logs yet"));
+        assert.ok(result.html.includes("No requests yet"));
+        assert.ok(
+          result.html.includes(
+            "Create an API key on /keys and send your first request.",
+          ),
+        );
         return;
       }
 
@@ -54,7 +80,7 @@ describe(
       const result = await fetchLogsPage(server);
       assert.equal(result.status, 200);
 
-      const costs = await readLogCostSummary();
+      const costs = await readLogCostSummary(orgId);
       if (costs.length === 0) {
         return;
       }

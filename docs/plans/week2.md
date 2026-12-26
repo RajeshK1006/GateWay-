@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** AU-01 (sign up / login, first login creates org) · TM-01 (teams + budgets) · KY-01 (keys: show once, list prefix only, revoke) · GW-02 (gateway key auth) · SD-01 (seed script)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev`. At the end of the week: promote `dev → main → qa → uat → prod`, then deploy.
-> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged into `dev` via PR #13 (`10f689b`); S6c/S7 merged into `dev` via PR #14 (`2909eac`); S8 implemented on `feature/ky-01-api-keys` (PR into `dev` pending review). Update this file's checklist as slices merge.
+> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged via PR #13 (`10f689b`); S6c/S7 merged via PR #14 (`2909eac`); S8 merged via PR #16 (`711b01c`); S9 merged via PR #17 (`b7f9290`); S10 implemented on `feature/gw-08-log-ownership` (PR into `dev` pending review). Next: SD-01 seed script, then deploy. Update this file's checklist as slices merge.
 
 ---
 
@@ -266,7 +266,7 @@ sequenceDiagram
 
 **Check order** (from the gateway contract): **key → rate limit (Week 3) → budget (Week 3) → model lookup → forward.** The key is checked **before** the body is read, so an unauthenticated caller learns nothing about the body rules or the model list.
 
-**What gets logged for a 401:** S9 records every 401 with status 401, 0 tokens, cost 0, `model`/`provider` NULL and **empty** `org_id`/`team_id`/`key_id`, because ownership is not wired into the logger until S10. In S10 a revoked key (which is known) will be attributed to its org, team and key IDs; unknown/malformed keys stay empty. The key itself is never logged.
+**What gets logged for a 401:** every 401 records status 401, 0 tokens, cost 0 and `model`/`provider` NULL. With S10, a revoked key (which is known) is attributed to its org, team and key IDs while returning the same body/message as an unknown key; unknown/malformed/missing keys stay empty. The key itself is never logged.
 
 ### 5.5 Who sees what on `/logs` (S10)
 
@@ -323,7 +323,7 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### S9 — Gateway key check (GW-02) · `feature/gw-02-key-auth`
 
-- **Status:** done on `feature/gw-02-key-auth` (PR into `dev` pending review); no migration/schema change.
+- **Status:** done on `feature/gw-02-key-auth`, merged into `dev` via PR #17 (`b7f9290`); no migration/schema change.
 - **Delivers:** `Authorization: Bearer gw_live_...` required; hash → `api_keys` lookup (with the retry helper) → `org_id`, `team_id`, `key_id`; `401 invalid_api_key` for missing, malformed, unknown or revoked keys; `503 key_lookup_unavailable` if the database is unreachable after the retry; provider never called on any rejection.
 - **Also:** `scripts/try-gateway.mjs` reads the key from env (`GATEWAY_API_KEY`, clear exit message when missing, no fallback); every gateway test suite now sends a valid test key from the shared `tests/helpers/gateway-test-key.mjs` (`test_s9_` data cleaned up in FK order).
 - **Implemented:** key check runs before reading the body or model lookup; `src/lib/keys/parse.ts` validates case-insensitive `Bearer` + exactly one space and the exact generated format built from `generate.ts` constants; malformed keys return 401 without a DB query; `findActiveApiKeyByHash()` selects only non-secret ownership ids/revoked state with `withDbRetry`; all 401s share the exact OpenAI `invalid_api_key` shape/message and never echo the key; lookup failure → 503 `key_lookup_unavailable` with safe `[gateway] key lookup failed (...)` log; every 401/503 is logged via `after()` with status, 0 tokens, cost 0, null model/provider and empty org/team/key until S10; valid keys use the unchanged routing/forwarding flow. No key material in logs or response bodies.
@@ -331,9 +331,11 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### S10 — Logs carry org/team/key · `feature/gw-08-log-ownership`
 
-- **Delivers:** the gateway passes `org_id`, `team_id`, `key_id` into the `request_logs` insert; `/logs` page **and its filter options** filtered by the session's `org_id`; optionally a Team column.
-- **Note:** no migration needed; the columns already exist. Old Week 1 rows have empty org/team/key and will no longer appear on `/logs`. That's expected and should be documented.
-- **Done when:** two users each see only their own requests; rejected requests with a known key are attributed to its org.
+- **Status:** done on `feature/gw-08-log-ownership` (PR into `dev` pending review); no migration/schema change. Next: SD-01 seed script, then promote/deploy.
+- **Delivers:** the gateway passes `org_id`, `team_id`, `key_id` into the `request_logs` insert; `/logs` page **and its filter options** filtered by the session's `org_id`; a Team column showing team name or `—`.
+- **Note:** no migration needed; the columns already exist. Old Week 1 rows have empty org/team/key and no longer appear on `/logs` or in filter options (hidden, not backfilled or deleted). That's expected and documented in `docs/architecture.md`.
+- **Implemented:** `findApiKeyByHash()` returns valid or revoked ownership; every log after a key match carries exact ids (valid success/400s/503/500/provider errors and revoked-key 401s); unknown/malformed/missing keys and lookup failures have empty ownership; revoked vs unknown 401 bodies stay identical. `/logs` takes `orgId` only from `getCurrentMembership()`, requires it on `getRequestLogsPage`/`getRequestLogsFilterOptions`, ANDs `org_id` into page/count/distinct queries, `LEFT JOIN teams` for Team names, and shows the new empty-state copy. Shared `test_s10_` fixture helper seeds/cleans per-org rows for Node and Playwright; `test:log-ownership` (9) proves gateway ownership and two-org isolation.
+- **Done when:** two users each see only their own requests; rejected requests with a known key are attributed to its org. (Verified in DEV with isolated orgs A/B, signed-in `/logs`, manual real-key request; deploy prereqs S9+S10 are met and deploy follows SD-01.)
 
 ### Weekend — Seed script (SD-01) · `feature/sd-01-seed`
 
@@ -417,7 +419,7 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 - [x] S7: teams with budgets, org-scoped
 - [x] S8: keys generated (shown once), hashed, listed by prefix, revocable
 - [x] S9: gateway returns 401 for bad keys; provider never called for them
-- [ ] S10: log rows carry org/team/key; `/logs` shows only your org
+- [x] S10: log rows carry org/team/key; `/logs` shows only your org
 - [ ] Seed: 30 days of demo traffic in DEV, removable
 - [ ] Promoted `dev → main → qa → uat → prod`
 - [ ] Deployed: a stranger can sign up on the live URL, create a team and key, send an SDK request, and see it on `/logs` within a minute

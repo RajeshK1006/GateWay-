@@ -136,3 +136,11 @@ export function getGatewayTestContext() {
     keyId: fixture.keyId,
   };
 }
+
+export function getGatewayTestOwnership() {
+  return {
+    orgId: fixture.orgId,
+    teamId: fixture.teamId,
+    keyId: fixture.keyId,
+  };
+}

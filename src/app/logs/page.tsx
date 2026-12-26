@@ -87,7 +87,7 @@ async function AuthenticatedLogsContent({
     redirect(SIGN_IN_PATH);
   }
 
-  return <LogsContent searchParams={searchParams} />;
+  return <LogsContent orgId={membership.orgId} searchParams={searchParams} />;
 }
 
 export default function LogsPage({ searchParams }: PageProps<"/logs">) {
