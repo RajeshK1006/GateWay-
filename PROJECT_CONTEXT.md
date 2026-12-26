@@ -1,6 +1,6 @@
 ﻿# PROJECT_CONTEXT.md
 
-Current state only; read `AGENTS.md` first. Last updated: 2026-12-26 (S10 GW-08/DB-02 log ownership and org-scoped `/logs` on `feature/gw-08-log-ownership`; PR into `dev` pending). Older detail and dated history: `docs/history/PROJECT_HISTORY.md`.
+Current state only; read `AGENTS.md` first. Last updated: 2026-12-26 (PR #18 merged S10 into `dev`; `chore/lf-line-endings` forces LF line endings; PR into `dev` pending). Older detail and dated history: `docs/history/PROJECT_HISTORY.md`.
 
 Status vocabulary: **Implemented** (code exists) · **Tested** (tests run) · **Verified** (confirmed with evidence) · **Pending** (not started) · **In progress** (partial) · **Blocked** (needs decision/input).
 
@@ -9,8 +9,8 @@ Status vocabulary: **Implemented** (code exists) · **Tested** (tests run) · **
 | Branch | Commit | State |
 |---|---|---|
 | `main` | `8061e78` (PR #5) | Stable. PRs #1–#5 squash-merged: `d1c9ca6`, `9e7d34b`, `78394fe`, `bc59f1f`, `8061e78`. |
-| `dev` | `b7f9290` (PR #17) | Integration branch; PR #12 merged S6a Clerk auth wiring, PR #13 merged S6b users + audit FKs, PR #14 merged S6c orgs/memberships + first-visit org provisioning, PR #15 merged S7 teams + `/teams` page, PR #16 merged S8 API keys + `/keys` page, PR #17 merged S9 GW-02 gateway key auth. |
-| `feature/gw-08-log-ownership` | from `b7f9290` | S10 GW-08/DB-02 log ownership and org-scoped `/logs`; PR into `dev` pending review/merge. No migration. |
+| `dev` | `f79c232` (PR #18) | Integration branch; PR #12 merged S6a Clerk auth wiring, PR #13 merged S6b users + audit FKs, PR #14 merged S6c orgs/memberships + first-visit org provisioning, PR #15 merged S7 teams + `/teams` page, PR #16 merged S8 API keys + `/keys` page, PR #17 merged S9 GW-02 gateway key auth, PR #18 merged S10 GW-08/DB-02 log ownership + org-scoped `/logs`. |
+| `chore/lf-line-endings` | from `f79c232` | Forces LF line endings via `.gitattributes`; PR into `dev` pending review/merge. No migration. |
 | `qa` | `69e0560` (PR #6) | Promotion merge commit; contains `8061e78`. |
 | `uat` | `84c32f7` (PR #7) | Promotion merge commit; contains `8061e78`. |
 | `prod` | `cc2b241` (PR #8) | Promotion merge commit; contains `8061e78`. |
@@ -40,7 +40,7 @@ Local `main`, `dev`, `master` match origin; local `qa`, `uat`, `prod` are behind
 - **DB-02/DB-03 `/logs`:** server-rendered, org-scoped to the session's `org_id` (page, count and filter options), newest-first, 50-row offset pagination, IST timestamps, status badges, Team column; URL filters (exact model, exact status, inclusive IST date range, 100-char search across model/user tag/feature tag); filter-preserving pagination.
 - **UI Slice 1–3:** neutral dark design system, `type-*` typography, header/nav, brand mark and SVG favicon, minimal home page.
 - **Error experience:** branded `error.tsx`, `global-error.tsx`, `not-found.tsx`; digest-only, no raw messages.
-- **Tooling:** Drizzle migrations (8 applied in DEV), Zod `4.6.7`, shadcn/ui, Clerk + `@clerk/testing`, Playwright (1.66.0, Chromium only; global setup loads `.env.local`, signs in once, seeds/cleans `test_s10_e2e_smoke` `/logs` fixtures in the E2E org, writes signed-in state; signed-out auth spec + shared `e2e/runtime-monitor.ts`), Node `node:test` suites including `test:log-ownership` and shared `request-log-fixtures.mjs`, `*.sql text eol=lf` to keep migration hashes stable on Windows.
+- **Tooling:** Drizzle migrations (8 applied in DEV), Zod `4.6.7`, shadcn/ui, Clerk + `@clerk/testing`, Playwright (1.66.0, Chromium only; global setup loads `.env.local`, signs in once, seeds/cleans `test_s10_e2e_smoke` `/logs` fixtures in the E2E org, writes signed-in state; signed-out auth spec + shared `e2e/runtime-monitor.ts`), Node `node:test` suites including `test:log-ownership` and shared `request-log-fixtures.mjs`, `.gitattributes` forcing LF for all text files (keeps migration hashes stable and `test-errors.mjs` working on Windows).
 
 **Not implemented:** GW-03 rate limit, GW-04 budget, GW-07 streaming; RB-01; DB-01 KPIs/charts; PY-01 / team edit-delete; SD-01 seed. No Redis, Auth.js, Razorpay, Recharts, Gemini, Vitest or GitHub Actions.
 
@@ -93,5 +93,4 @@ Deploy prerequisites are met: gateway key auth (S9) and org-scoped `/logs` (S10)
 
 ## Exact next task
 
-1. Review/merge the S10 PR into `dev`.
-2. Week 2 Weekend slice SD-01 — seed script (`feature/sd-01-seed`): creates a clearly marked demo org, 3-4 teams, keys and ~30 days of realistic `request_logs` across teams/tags/models/statuses with realistic token counts and costs from `models` prices, plus a matching clean-up command; DEV execution needs explicit approval. After SD-01: promote and deploy (`chore/deploy-vercel`).
+1. Week 2 Weekend slice SD-01 — seed script (`feature/sd-01-seed`): creates a clearly marked demo org, 3-4 teams, keys and ~30 days of realistic `request_logs` across teams/tags/models/statuses with realistic token counts and costs from `models` prices, plus a matching clean-up command; DEV execution needs explicit approval. After SD-01: promote and deploy (`chore/deploy-vercel`).
