@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** AU-01 (sign up / login, first login creates org) · TM-01 (teams + budgets) · KY-01 (keys: show once, list prefix only, revoke) · GW-02 (gateway key auth) · SD-01 (seed script)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev`. At the end of the week: promote `dev → main → qa → uat → prod`, then deploy.
-> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged via PR #13 (`10f689b`); S6c/S7 merged via PR #14 (`2909eac`); S8 merged via PR #16 (`711b01c`); S9 merged via PR #17 (`b7f9290`); S10 implemented on `feature/gw-08-log-ownership` (PR into `dev` pending review). Next: SD-01 seed script, then deploy. Update this file's checklist as slices merge.
+> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged via PR #13 (`10f689b`); S6c/S7 merged via PR #14 (`2909eac`); S8 merged via PR #16 (`711b01c`); S9 merged via PR #17 (`b7f9290`); S10 merged via PR #18 (`f79c232`); LF line endings merged via PR #19 (`fcf778e`); SD-01 implemented on `feature/sd-01-seed` (PR into `dev` pending review; DEV seeded 2026-12-26). Next: promote and deploy. Update this file's checklist as slices merge.
 
 ---
 
@@ -339,9 +339,12 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### Weekend — Seed script (SD-01) · `feature/sd-01-seed`
 
-- **Delivers:** `scripts/seed.ts` (or `.mjs`, matching repo style) that creates a demo org, 3–4 teams, keys, and ~30 days of `request_logs` across teams, user tags, models and statuses, with realistic token counts and costs from the `models` prices.
-- **Rules:** every seeded row is clearly marked (e.g. demo org name + a `feature_tag`/`user_tag` convention) and there is a matching **clean-up** command; running it against DEV needs explicit approval; never run against PROD without separate approval.
-- **Done when:** signing in as the demo org's owner shows a month of believable traffic on `/logs`.
+- **Status:** done on `feature/sd-01-seed` (PR into `dev` pending review); DEV write executed 2026-12-26 after dry-run review and explicit approval; no migration/schema change. Next: promote and deploy (`chore/deploy-vercel`).
+- **Delivers:** `scripts/seed-demo.mjs` (CLI) + pure `scripts/lib/seed-demo-generator.mjs`; npm scripts `seed:demo` (read-only dry run), `seed:demo:write` (`--yes-dev`), `seed:demo:clean` (`--clean --yes-dev`), `test:seed-generator`, `test:seed-demo`. Creates/cleans the clearly marked `Acme Corp (demo)` org, 4 teams, keys and ~30 days of realistic `request_logs` with realistic token counts and costs from `models` prices.
+- **Implemented:** resolves the existing Clerk user from `SEED_DEMO_EMAIL` (test override `--clerk-user-id`), aborts if the user owns a non-demo org, creates/reuses the demo org (`plan 'free'`, owner membership via `ROLES`); 4 teams (`Platform`, `Search`, `Support Bot`, `Data Science`) with budgets calibrated to month-to-date IST spend, rounded to the nearest ₹50 (minimum ₹100): Platform ₹750, Search ₹650, Support Bot ₹600, Data Science ₹800; 4 active keys (`seed: <team>`) via `createApiKey()`/`generateApiKey()` (hash + prefix only; full key discarded, never printed/stored/returned) plus one revoked `seed: Old CI key` on Platform (`revoked_at` ~10 days before run) receiving all 401 rows strictly after revocation; deterministic ~30 days of traffic (~10k–14k rows; 12,562 in the DEV write) with weekday > weekend, IST business-hour peaks, mild growth, 12 features/4 teams (`feature_tag` `seed:<feature>`), 15 `@acme.example` user tags, ~30% `openai/gpt-oss-120b`, model/provider stored separately, ~95% status 200 with 400/401/502/503 errors at 0 tokens/cost 0, `cost_inr` via `calculateCostInr`/`USD_TO_INR`, 500-row chunk inserts, idempotent re-run removing prior demo data; `--clean` deletes only demo org data in FK order and keeps the user row.
+- **Tuning (clear for review):** first pass at the initial token ranges (prompt ranges 6k–14k, 3k–9k, 2k–6k, 800–2.5k; completion ranges 3× lower) produced only INR 616.35 month-to-date at ~12.5k rows — below the INR 1,500–2,500 target. Token ranges were scaled to **3×** (RAG/search 18k–42k/900–3,600; code review 9k–27k/1,200–4,500; summaries/analytics 6k–18k/600–2,400; chat/support 2.4k–7.5k/450–1,800) with **model prices unchanged**; the approved DEV write produced INR 2,031.43 month-to-date (Platform ₹750, Search ₹650, Support Bot ₹600, Data Science ₹800 budgets).
+- **Verified:** `test:seed-generator` 15/15, `test:seed-demo` 7/7, full sequential Node suites + `test:errors` green, `test:e2e` 18/18 with clean Playwright console/page/network monitor, `lint`, `tsc --noEmit`, `build` passed; manual demo-account browser checks showed `/logs` (month of traffic, team names, filters work), `/teams` (4 teams with budgets) and `/keys` (4 Active + 1 Revoked `seed:` keys, prefixes only, no full key); DEV read-only verification matched dry-run counts and 401 attribution.
+- **Done when:** signing in as the demo org's owner shows a month of believable traffic on `/logs`. (Verified 2026-12-26 in DEV with the demo Clerk account; dry run and write reported only safe host/database and aggregate counts.)
 
 ### End of week — Promote and deploy · `chore/deploy-vercel`
 
@@ -420,7 +423,7 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 - [x] S8: keys generated (shown once), hashed, listed by prefix, revocable
 - [x] S9: gateway returns 401 for bad keys; provider never called for them
 - [x] S10: log rows carry org/team/key; `/logs` shows only your org
-- [ ] Seed: 30 days of demo traffic in DEV, removable
+- [x] Seed: 30 days of demo traffic in DEV, removable (2026-12-26; `seed:demo:clean` available)
 - [ ] Promoted `dev → main → qa → uat → prod`
 - [ ] Deployed: a stranger can sign up on the live URL, create a team and key, send an SDK request, and see it on `/logs` within a minute
 

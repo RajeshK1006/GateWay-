@@ -44,6 +44,7 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 | `E2E_CLERK_USER_USERNAME` | Test-only identifier (email/username) of the dedicated Clerk E2E user; used by the Node `/logs` auth helper and Playwright global setup. | No (test-only) |
 | `E2E_CLERK_USER_PASSWORD` | Test-only password for the Clerk E2E user; used by Playwright global setup. | Yes (test-only) |
 | `GATEWAY_API_KEY` | Client-side gateway key passed to the OpenAI SDK by `scripts/try-gateway.mjs`; required (the script exits with instructions if missing) and validated by the gateway (GW-02). | No (local placeholder) |
+| `SEED_DEMO_EMAIL` | Demo account email used by `scripts/seed-demo.mjs` to resolve the existing Clerk user that owns the seeded demo org (tests use `--clerk-user-id` instead). | No (demo identifier) |
 
 ## Key decisions
 
@@ -63,6 +64,7 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 - **Approved unique exceptions (decided 2026-12-22; partial index 2026-12-23):** `users.clerk_user_id`, `memberships(org_id, user_id)`, partial unique index `memberships_one_owned_org_per_user` on `memberships(user_id) WHERE role = 'owner'` (prevents concurrent first visits creating two owned orgs for one user), and `api_keys.key_hash` (confirmed again 2026-12-25 and applied in `0007_api_keys`), joining existing `models(provider, model_name)`. All are data-correctness constraints, not performance indexes.
 - **New dependencies (approved 2026-12-22):** `@clerk/nextjs` (dependency, installed in S6a), `@clerk/testing` (devDependency, installed in S6a), `zod` (installed 2026-12-23 in S7; `4.6.7`).
 - **Models:** BIGINT identity PK, `provider`/`model_name`, `numeric(12,6)` prices, `bigint` audit user IDs (FK to `users.id` to be added in S6b via `0004_audit_user_fks`); unique `(provider, model_name)` `NULLS NOT DISTINCT` is approved data-correctness exception.
+- **Demo seed (SD-01):** `scripts/seed-demo.mjs` (CLI) and `scripts/lib/seed-demo-generator.mjs` (pure deterministic generator) create/clean the clearly marked `Acme Corp (demo)` org in DEV. Default is a read-only dry run; writes and `--clean` require `--yes-dev`; production (`NODE_ENV=production`) is refused; `SEED_DEMO_EMAIL` (or test-only `--clerk-user-id`) resolves the existing Clerk user, which must own no other org. It creates 4 teams (`Platform`, `Search`, `Support Bot`, `Data Science`) with spend-calibrated INR budgets rounded to the nearest ₹50 (minimum ₹100), 4 active `seed: <team>` keys plus one revoked `seed: Old CI key` on `Platform` (~10 days old), and ~30 days (12,561–12,562 rows in DEV) of `request_logs` with `feature_tag` `seed:<feature>`, 15 `@acme.example` user tags, ~95% 200s and an error mix (400/401/502/503, 0 tokens/cost 0), weekday > weekend traffic, IST business-hour peaks, mild growth, and ~30% `openai/gpt-oss-120b` (models restricted to the `models` table; `model` stores the bare model name and `provider` stores `groq` separately). All 401 rows are attributed to the revoked key and dated strictly after its `revoked_at`, while non-401 rows use the team's active key. Token ranges were tuned to 3× the first-pass ranges (prices unchanged) because the first pass produced only INR 616.35 month-to-date vs the INR 1,500–2,500 target: RAG/search prompt 18k–42k/completion 900–3,600; code review 9k–27k/1,200–4,500; summaries/analytics 6k–18k/600–2,400; chat/support 2.4k–7.5k/450–1,800. `cost_inr` uses the existing `calculateCostInr` and `USD_TO_INR`; keys are created via `createApiKey` and full key material is never printed or stored (hash + prefix only). `--clean` removes only the demo org's `request_logs` (`feature_tag LIKE 'seed:%'`), `api_keys`, `memberships`, `teams`, `orgs` in FK order and keeps the user row; re-running the write path replaces prior demo data. DEV was seeded 2026-12-26 (12,562 rows, INR 2,031.43 month-to-date); cleanup requires separate approval.
 - **Cost:** exact BigInt math, half-up (6 stored, 4 displayed); `cost_inr` stored at log time, never recalculated; missing/invalid `USD_TO_INR` stores `0`.
 - **GW-05 routing:** split at first `/` only; exact `models` match; configured providers only; fail closed with 400 `model_not_found` / 503 `model_lookup_unavailable`, provider never called.
 - **DB resilience:** one retry after ~500 ms (timeout/network only) for gateway key lookup, model lookup/listing, `/logs` and log insert; `describeDbError` logs category/code only.
@@ -157,6 +159,10 @@ Installed state is recorded in `PROJECT_CONTEXT.md`; this list is the approved s
 | `tests/helpers/clerk-test-session.mjs` | One shared backend-API Clerk session per Node test run, cached Bearer token with expiry refresh, test user id/email lookup, revoke cleanup; fails clearly on missing env/unreachable Clerk. |
 | `scripts/verify-db.mjs` | DEV connectivity check (`SELECT 1`), safe output. |
 | `scripts/seed-models.mjs` | Repeatable seed for the two approved Groq model prices. |
+| `scripts/seed-demo.mjs` | SD-01 DEV demo seed CLI for `Acme Corp (demo)`: read-only dry run by default, `--yes-dev` writes, `--clean` cleans only demo org data in FK order; refuses production, missing seed email override and missing/invalid `USD_TO_INR`; prints only DB host/database and a safe summary; never prints full keys. |
+| `scripts/lib/seed-demo-generator.mjs` | Pure deterministic SD-01 generator: ~30 days of demo `request_logs` (volume/weekday-weekend/IST peaks/growth, tuned token ranges, 12 features, 15 user tags, ~30% `gpt-oss-120b`, ~95% 200s + error mix, cost via `calculateCostInr`, ₹50-rounded budgets, revoked-key 401 attribution; `gpt-oss-20b`/`gpt-oss-120b` full model names only from `models`, provider separate); mock ids for dry run. |
+| `tests/unit/test-seed-generator.mjs` | SD-01 pure unit tests (15): determinism, volume, token ranges, model/provider separation and 120b share, ownership, 401 revoked-key attribution and short-window bounds, weekday/weekend and IST hours, status mix, cost function reuse, MTD spend and budget rounding/ratio bands, rejection of unsafe inputs. |
+| `tests/integration/test-seed-demo.mjs` | SD-01 integration tests (7) against DEV with `test_sd01_`-prefixed test users/orgs cleaned in FK order: dry-run safety, `--yes-dev`/production guards, 4 teams + budgets, 4 active + 1 revoked key, ~2 days of rows, no full key stored/printed, idempotent re-run, non-demo org conflict abort, exact `--clean` leaving other orgs untouched. |
 
 Folder layout is `src/app` and `src/lib` (not `app/` and `lib/`), with the `@/*` path alias mapped to `./src/*`.
 
@@ -266,7 +272,7 @@ Migrations `0003_users`, `0004_audit_user_fks` (S6b), `0005_orgs_memberships` (S
   3. Key generation (hashed)
   4. Gateway key check (401)
   5. Logs carry org/team/key
-  6. Seed script
+  6. Seed script (SD-01 implemented in DEV: `scripts/seed-demo.mjs`, `npm run seed:demo` / `seed:demo:write` / `seed:demo:clean`)
 - **Week 3 — CTO view and guard rails**
   1. KPI cards + spend chart
   2. Team / user / model breakdowns
