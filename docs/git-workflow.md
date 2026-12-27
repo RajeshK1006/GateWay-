@@ -74,6 +74,8 @@ Code on `qa`, `uat` or `prod` does not mean those databases are migrated. Databa
 - Do not combine unrelated features into one pull request.
 - Do not merge without the required review and approval policy.
 - Do not bypass branch protection or required checks.
+- Opening PRs: do not rely on `gh`. Get the GitHub credential from Windows Git Credential Manager (`git credential fill`, `protocol=https`, `host=github.com`), keep it in memory only, and call `POST https://api.github.com/repos/RajeshK1006/GateWay-/pulls` with the correct base branch. Never print, log, store or put the token in a URL; use a request header from an in-memory variable. If the credential isn't available, stop and tell me.
+- Promotion PRs (`dev` → `main` → `qa` → `uat` → `prod`) always use "Create a merge commit", never squash.
 - GitHub generally does not allow the PR author's own review to count as an approval. Do not claim that self-approval is possible without verifying the repository's actual settings.
 - Where the same account is used for both PR creation and repository administration, distinguish between:
   - formal approval by a separate authorized reviewer; and

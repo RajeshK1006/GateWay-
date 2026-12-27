@@ -9,8 +9,16 @@ if (!apiKey) {
   process.exit(1);
 }
 
+const baseUrl = (
+  process.env.GATEWAY_BASE_URL?.trim() || "http://localhost:3000"
+).replace(/\/+$/, "");
+const baseURL = `${baseUrl}/api/v1`;
+const target = new URL(baseURL);
+
+console.log(`Gateway target host: ${target.host}`);
+
 const client = new OpenAI({
-  baseURL: "http://localhost:3000/api/v1",
+  baseURL,
   apiKey,
 });
 
