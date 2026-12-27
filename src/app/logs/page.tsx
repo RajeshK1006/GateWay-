@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LogsContent } from "./logs-content";
+import { getCurrentMembership } from "@/lib/auth/current-membership";
+import { SIGN_IN_PATH } from "@/lib/auth/routes";
+import { describeDbError } from "@/lib/db/errors";
+import { ErrorState, LogsContent } from "./logs-content";
 
 export const metadata: Metadata = {
   title: "Request logs",
@@ -60,6 +65,36 @@ function LogsSkeleton() {
   );
 }
 
+async function AuthenticatedLogsContent({
+  searchParams,
+}: Pick<PageProps<"/logs">, "searchParams">) {
+  // Session data and database rows can only be read for a real request, never
+  // during Cache Components static shell prerendering.
+  await connection();
+
+  // Defense in depth: proxy.ts already redirects signed-out visitors, but the
+  // page must never load or render log data on proxy trust alone. This also
+  // creates the user's row and their owned org on first visit.
+  let membership;
+  try {
+    membership = await getCurrentMembership();
+  } catch (error) {
+    // Let Next.js handle redirects and PPR dynamic-render signals.
+    unstable_rethrow(error);
+    // Keep the message safe: no connection string, SQL, or credentials.
+    console.error(
+      `[logs] failed to provision user (${describeDbError(error)})`,
+    );
+    return <ErrorState />;
+  }
+
+  if (!membership) {
+    redirect(SIGN_IN_PATH);
+  }
+
+  return <LogsContent orgId={membership.orgId} searchParams={searchParams} />;
+}
+
 export default function LogsPage({ searchParams }: PageProps<"/logs">) {
   return (
     <main
@@ -75,7 +110,7 @@ export default function LogsPage({ searchParams }: PageProps<"/logs">) {
       </header>
 
       <Suspense fallback={<LogsSkeleton />}>
-        <LogsContent searchParams={searchParams} />
+        <AuthenticatedLogsContent searchParams={searchParams} />
       </Suspense>
     </main>
   );

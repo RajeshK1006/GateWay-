@@ -1,4 +1,8 @@
 ﻿import { after } from "next/server";
+import {
+  findApiKeyByHash,
+  type ApiKeyLookupRecord,
+} from "@/lib/db/api-keys";
 import { describeDbError } from "@/lib/db/errors";
 import {
   findModel,
@@ -10,6 +14,8 @@ import {
   getProviderConfig,
   isConfiguredProvider,
 } from "@/lib/gateway/providers";
+import { hashApiKey } from "@/lib/keys/generate";
+import { extractApiKey } from "@/lib/keys/parse";
 
 type RequestLogDetails = {
   status: number;
@@ -26,6 +32,15 @@ export async function POST(request: Request) {
   let logScheduled = false;
   let model: string | null = null;
   let provider: string | null = null;
+  let ownership: {
+    orgId: string | null;
+    teamId: string | null;
+    keyId: string | null;
+  } = {
+    orgId: null,
+    teamId: null,
+    keyId: null,
+  };
 
   const scheduleLog = (details: RequestLogDetails) => {
     if (logScheduled) {
@@ -41,6 +56,9 @@ export async function POST(request: Request) {
       latencyMs: Date.now() - startedAt,
       userTag,
       featureTag,
+      orgId: ownership.orgId,
+      teamId: ownership.teamId,
+      keyId: ownership.keyId,
     };
 
     try {
@@ -59,6 +77,26 @@ export async function POST(request: Request) {
       "server_error",
       "model_lookup_unavailable",
       "Model lookup is temporarily unavailable.",
+    );
+  };
+
+  const invalidApiKey = (): Response => {
+    scheduleLog({ status: 401, model: null, provider: null });
+    return errorResponse(
+      401,
+      "invalid_request_error",
+      "invalid_api_key",
+      "Invalid API key provided.",
+    );
+  };
+
+  const keyLookupUnavailable = (): Response => {
+    scheduleLog({ status: 503, model: null, provider: null });
+    return errorResponse(
+      503,
+      "server_error",
+      "key_lookup_unavailable",
+      "API key lookup is temporarily unavailable.",
     );
   };
 
@@ -84,6 +122,33 @@ export async function POST(request: Request) {
   };
 
   try {
+    const presentedKey = extractApiKey(request);
+    if (!presentedKey) {
+      return invalidApiKey();
+    }
+
+    let keyRecord: ApiKeyLookupRecord | null;
+    try {
+      keyRecord = await findApiKeyByHash(hashApiKey(presentedKey));
+    } catch (error) {
+      console.error(
+        `[gateway] key lookup failed (${describeDbError(error)})`,
+      );
+      return keyLookupUnavailable();
+    }
+
+    if (keyRecord) {
+      ownership = {
+        orgId: keyRecord.orgId,
+        teamId: keyRecord.teamId,
+        keyId: keyRecord.keyId,
+      };
+    }
+
+    if (!keyRecord || keyRecord.revoked) {
+      return invalidApiKey();
+    }
+
     let body: unknown;
 
     try {

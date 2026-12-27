@@ -1,0 +1,13 @@
+# Migration: `0005_orgs_memberships`
+
+- **Migration ID / filename:** `0005_orgs_memberships.sql`
+- **Timestamp:** journal `1798044426877` (generated 2026-12-23)
+- **Description:** Create `orgs` (uuid PK `DEFAULT gen_random_uuid()`, nullable `name`, `plan`, audit columns) and `memberships` (`bigint` identity PK, nullable `org_id`, `user_id`, `role`, audit columns); six foreign keys (`memberships.org_id` → `orgs.id` and `memberships.user_id` → `users.id` `ON DELETE NO ACTION`, four audit FKs → `users.id` `ON DELETE SET NULL`); unique constraint `memberships_org_id_user_id_unique` on `(org_id, user_id)`; approved partial unique index `memberships_one_owned_org_per_user` on `(user_id) WHERE role = 'owner'`. No `team_id` yet (S7). No other indexes or constraints.
+- **Reason / requirement IDs:** AU-01 S6c — first-visit org + owner membership provisioning and role handling.
+- **Schema files changed:** `src/lib/db/schema.ts`
+- **Migration files generated:** `drizzle/0005_orgs_memberships.sql`, `drizzle/meta/0005_snapshot.json`, `drizzle/meta/_journal.json`
+- **Reviewed by / date:** OpenCode automated review, 2026-12-23. Generated SQL inspected; no hand edits. Partial unique index generated with its `WHERE` clause by installed drizzle-kit `0.31.11`.
+- **Applied to DEV:** 2026-12-23 via drizzle-kit migrate with DEV `DATABASE_URL` loaded from `.env.local`, after explicit approval (including the new partial-unique exception). Read-only verification passed: 15 columns with nullable non-PK columns and `now()` defaults; six FKs with expected delete rules (`a` for `org_id`/`user_id`, `n` for audit columns); unique constraint `memberships_org_id_user_id_unique`; partial unique index `memberships_one_owned_org_per_user` on `user_id` with predicate `(role = 'owner'::text)`; Drizzle history row `created_at=1798044426877` hash `487de2629d6d84b1902454eba194cab279195bd8e4c3645d3269d36b8c667b78`; `users` (2), `models` (2), `request_logs` (273) counts unchanged.
+- **Applied to QA/UAT/PROD:** Not applied.
+- **Rollback/corrective migration reference:** None. If correction is needed after apply, use a new forward migration.
+- **Notes:** Approved new data-correctness exception `memberships_one_owned_org_per_user` recorded in `docs/database.md` with its reason and the role normalization rule (`src/lib/auth/roles.ts`: writes normalize and allow only exact `owner`/`team_lead`; reads compare normalized values against `ROLES` constants). `ON DELETE NO ACTION` on `org_id`/`user_id` prevents silent membership removal. Tests clean up only the E2E user's own org/membership rows and `test_s6c_`-prefixed test rows.
