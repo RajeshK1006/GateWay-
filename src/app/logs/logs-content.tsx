@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { describeDbError } from "@/lib/db/errors";
@@ -218,6 +219,8 @@ export async function LogsContent({ orgId, searchParams }: LogsContentProps) {
       ]);
     }
   } catch (error) {
+    // Let Next.js handle redirects and framework render signals.
+    unstable_rethrow(error);
     // Keep the message safe: no connection string, SQL, or credentials.
     console.error(
       `[logs] failed to load request logs (${describeDbError(error)})`,

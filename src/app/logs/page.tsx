@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect, unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCurrentMembership } from "@/lib/auth/current-membership";
@@ -67,6 +68,10 @@ function LogsSkeleton() {
 async function AuthenticatedLogsContent({
   searchParams,
 }: Pick<PageProps<"/logs">, "searchParams">) {
+  // Session data and database rows can only be read for a real request, never
+  // during Cache Components static shell prerendering.
+  await connection();
+
   // Defense in depth: proxy.ts already redirects signed-out visitors, but the
   // page must never load or render log data on proxy trust alone. This also
   // creates the user's row and their owned org on first visit.

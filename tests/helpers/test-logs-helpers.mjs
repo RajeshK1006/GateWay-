@@ -122,11 +122,11 @@ export function stopNextServer(child) {
   });
 }
 
-export async function startNextServer(envOverrides = {}) {
+async function startNextProcess(command, envOverrides, label, timeoutMs) {
   const port = await getFreePort();
   const child = spawn(
     process.execPath,
-    [nextBin, "dev", "-p", String(port)],
+    [nextBin, command, "-p", String(port)],
     {
       cwd: projectRoot,
       env: { ...process.env, ...envOverrides },
@@ -146,12 +146,12 @@ export async function startNextServer(envOverrides = {}) {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    await waitForServer(baseUrl, child, 120000);
+    await waitForServer(baseUrl, child, timeoutMs);
   } catch (error) {
     await stopNextServer(child);
     const detail = logs.trim();
     throw new Error(
-      `${error.message}${detail ? `\n--- next dev output ---\n${detail}` : ""}`,
+      `${error.message}${detail ? `\n--- ${label} output ---\n${detail}` : ""}`,
     );
   }
 
@@ -160,6 +160,31 @@ export async function startNextServer(envOverrides = {}) {
     getLogs: () => logs,
     stop: () => stopNextServer(child),
   };
+}
+
+export async function startNextServer(envOverrides = {}) {
+  return startNextProcess("dev", envOverrides, "next dev", 120000);
+}
+
+export function buildProductionApp() {
+  const result = spawnSync(process.execPath, [nextBin, "build"], {
+    cwd: projectRoot,
+    env: process.env,
+    encoding: "utf8",
+    timeout: 10 * 60 * 1000,
+    maxBuffer: 20 * 1024 * 1024,
+    windowsHide: true,
+  });
+
+  assert.equal(
+    result.status,
+    0,
+    `next build failed\n${result.stdout ?? ""}\n${result.stderr ?? ""}`,
+  );
+}
+
+export async function startProductionNextServer(envOverrides = {}) {
+  return startNextProcess("start", envOverrides, "next start", 80000);
 }
 
 /**
