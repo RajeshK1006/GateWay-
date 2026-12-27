@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect, unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCurrentMembership } from "@/lib/auth/current-membership";
@@ -50,6 +51,10 @@ function KeysSkeleton() {
 }
 
 async function AuthenticatedKeysContent() {
+  // Session data and database rows can only be read for a real request, never
+  // during Cache Components static shell prerendering.
+  await connection();
+
   // Defense in depth: proxy.ts already redirects signed-out visitors, but the
   // page never loads or renders key data on proxy trust alone.
   let membership;

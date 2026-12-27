@@ -1,6 +1,6 @@
 ﻿# PROJECT_CONTEXT.md
 
-Current state only; read `AGENTS.md` first. Last updated: 2026-12-27 (SD-01 seed implemented, DEV seeded, PR into `dev` pending; PR #18 merged S10 and PR #19 merged LF line endings at `fcf778e`). Older detail and dated history: `docs/history/PROJECT_HISTORY.md`.
+Current state only; read `AGENTS.md` first. Last updated: 2026-12-27 (production `/logs`/`/teams`/`/keys` prerender false-error fix implemented and verified, PR into `dev` pending; PR #20 merged SD-01 at `b92a4e9`; PR #19 merged LF line endings at `fcf778e`). Older detail and dated history: `docs/history/PROJECT_HISTORY.md`.
 
 Status vocabulary: **Implemented** (code exists) · **Tested** (tests run) · **Verified** (confirmed with evidence) · **Pending** (not started) · **In progress** (partial) · **Blocked** (needs decision/input).
 
@@ -9,14 +9,15 @@ Status vocabulary: **Implemented** (code exists) · **Tested** (tests run) · **
 | Branch | Commit | State |
 |---|---|---|
 | `main` | `8061e78` (PR #5) | Stable. PRs #1–#5 squash-merged: `d1c9ca6`, `9e7d34b`, `78394fe`, `bc59f1f`, `8061e78`. |
-| `dev` | `fcf778e` (PR #19) | Integration branch; PR #12 merged S6a Clerk auth wiring, PR #13 merged S6b users + audit FKs, PR #14 merged S6c orgs/memberships + first-visit org provisioning, PR #15 merged S7 teams + `/teams` page, PR #16 merged S8 API keys + `/keys` page, PR #17 merged S9 GW-02 gateway key auth, PR #18 merged S10 GW-08/DB-02 log ownership + org-scoped `/logs`, PR #19 merged LF line endings. |
-| `feature/sd-01-seed` | from `fcf778e` | SD-01 demo seed implemented; DEV seeded 2026-12-26; PR into `dev` pending review. No migration. |
+| `dev` | `b92a4e9` (PR #20) | Integration branch; PR #12 merged S6a Clerk auth wiring, PR #13 merged S6b users + audit FKs, PR #14 merged S6c orgs/memberships + first-visit org provisioning, PR #15 merged S7 teams + `/teams` page, PR #16 merged S8 API keys + `/keys` page, PR #17 merged S9 GW-02 gateway key auth, PR #18 merged S10 GW-08/DB-02 log ownership + org-scoped `/logs`, PR #19 merged LF line endings, PR #20 merged SD-01 demo seed. |
+| `feature/sd-01-seed` | `0673a9a` | Merged into `dev` via PR #20 (`b92a4e9`). No migration. |
+| `fix/logs-prod-error` | from `b92a4e9` | Production prerender false-error fix implemented and verified; PR into `dev` pending. No migration. |
 | `qa` | `69e0560` (PR #6) | Promotion merge commit; contains `8061e78`. |
 | `uat` | `84c32f7` (PR #7) | Promotion merge commit; contains `8061e78`. |
 | `prod` | `cc2b241` (PR #8) | Promotion merge commit; contains `8061e78`. |
 | `master` | `415423d` | Initial publication; unused. |
 
-Local `main`, `dev`, `master` match origin; local `qa`, `uat`, `prod` are behind (`2452df7`, `260099e`, `fc0487c`). `feature/sd-01-seed` is local (not yet pushed). Only remote is `origin`; old feature/fix tips preserved. No deployment exists.
+Local `main`, `dev`, `master` match origin; local `qa`, `uat`, `prod` are behind (`2452df7`, `260099e`, `fc0487c`). `feature/sd-01-seed` is merged into `dev` via PR #20; `fix/logs-prod-error` is local until its PR is opened. Only remote is `origin`; old feature/fix tips preserved. No deployment exists.
 
 ## Migrations applied per environment
 
@@ -39,6 +40,7 @@ Local `main`, `dev`, `master` match origin; local `qa`, `uat`, `prod` are behind
 - **GW-08/DB-02 S10 (log ownership + org-scoped `/logs`):** route captures `{ orgId, teamId, keyId }` from `findApiKeyByHash()` and passes it to every later `scheduleLog` call (success, invalid body/model 400s, lookup/500/provider errors); revoked-key 401 logs ownership while returning the identical 401 body as unknown keys; unknown/malformed/missing keys and key-lookup 503 log empty ownership; `log.ts` accepts optional ids and never throws/logs keys. `getRequestLogsPage(orgId, query)` and `getRequestLogsFilterOptions(orgId)` require non-optional `orgId` and AND `org_id = orgId` into count/page/distinct queries; page rows `LEFT JOIN teams` for Team name (`—` when missing). `/logs` `page.tsx` passes session `membership.orgId` into server-only `LogsContent`; org never read from `searchParams`; Team column added (desktop readable, mobile horizontal scroll); empty state says `No requests yet.`; old unowned rows hidden. Shared `tests/helpers/request-log-fixtures.mjs` seeds/cleans per-org `test_s10_` rows; `test:log-ownership` (9) and updated `/logs`/gateway/e2e suites cover ownership, isolation, Team column and fixtures.
 - **DB-02/DB-03 `/logs`:** server-rendered, org-scoped to the session's `org_id` (page, count and filter options), newest-first, 50-row offset pagination, IST timestamps, status badges, Team column; URL filters (exact model, exact status, inclusive IST date range, 100-char search across model/user tag/feature tag); filter-preserving pagination.
 - **SD-01 demo seed:** `scripts/seed-demo.mjs` CLI + pure `scripts/lib/seed-demo-generator.mjs`; `npm run seed:demo` (read-only dry run), `seed:demo:write` (`--yes-dev`), `seed:demo:clean` (`--clean --yes-dev`), `test:seed-generator` (15), `test:seed-demo` (7). Resolves the existing Clerk user from `SEED_DEMO_EMAIL` (test override `--clerk-user-id`), aborts if the user owns any non-demo org, uses/creates `Acme Corp (demo)` (`plan 'free'`, owner membership via `ROLES`), 4 teams/budgets (Platform ₹750, Search ₹650, Support Bot ₹600, Data Science ₹800; nearest ₹50, minimum ₹100), 4 active `seed: <team>` keys + 1 revoked `seed: Old CI key` on Platform (`revoked_at` ~10 days before run; all 401 rows attributed to it and dated strictly after `revoked_at`), and deterministic ~30 days of `request_logs` (12,562 rows written to DEV; weekday > weekend, IST business-hour peaks, mild growth, 12 `seed:<feature>` features, 15 `@acme.example` tags, ~30% `openai/gpt-oss-120b`, ~95% status 200 + 400/401/502/503 errors at 0 tokens/cost, `model` bare name + `provider` stored separately, `cost_inr` via existing `calculateCostInr`/`USD_TO_INR`, 500-row chunks, idempotent re-run). Token ranges tuned to 3× the first-pass ranges (prices unchanged) because the 1× pass gave only INR 616.35 MTD vs INR 1,500–2,500 target; DEV write gives INR 2,034.44 MTD. Keys stored hash + prefix only; full keys are never printed/stored. `--clean` deletes only demo org rows in FK order (`request_logs` `feature_tag LIKE 'seed:%'`, `api_keys`, `memberships`, `teams`, `orgs`) and keeps the user row.
+- **Production prerender fix (`/logs`, `/teams`, `/keys`):** protected pages call `await connection()` before session/DB work so Cache Components only runs it on real requests; `logs-content.tsx` and page catch blocks call `unstable_rethrow(error)` before safe `describeDbError` logging/generic error states. Added `test:prod-pages` (`tests/integration/test-production-pages.mjs`, 2 tests) covering production `next build` + `next start` for healthy and bad `DATABASE_URL` with signed-in `/logs`, `/teams`, `/keys`.
 - **UI Slice 1–3:** neutral dark design system, `type-*` typography, header/nav, brand mark and SVG favicon, minimal home page.
 - **Error experience:** branded `error.tsx`, `global-error.tsx`, `not-found.tsx`; digest-only, no raw messages.
 - **Tooling:** Drizzle migrations (8 applied in DEV), Zod `4.6.7`, shadcn/ui, Clerk + `@clerk/testing`, Playwright (1.66.0, Chromium only; global setup loads `.env.local`, signs in once, seeds/cleans `test_s10_e2e_smoke` `/logs` fixtures in the E2E org, writes signed-in state; signed-out auth spec + shared `e2e/runtime-monitor.ts`), Node `node:test` suites including `test:log-ownership` and shared `request-log-fixtures.mjs`, `.gitattributes` forcing LF for all text files (keeps migration hashes stable and `test-errors.mjs` working on Windows).
@@ -49,29 +51,30 @@ Local `main`, `dev`, `master` match origin; local `qa`, `uat`, `prod` are behind
 
 | Suite | Files | Latest result |
 |---|---|---|
-| `npm run test:log-ownership` | `tests/integration/test-log-ownership.mjs` | 9/9 (2026-12-26) |
-| `npm run test:key-auth` | `tests/integration/test-key-auth.mjs` | 12/12 (2026-12-26) |
-| `npm run test:team-validation` | `tests/unit/test-team-validation.mjs` | 12/12 (2026-12-26) |
-| `npm run test:teams` | `tests/integration/test-teams.mjs` | 12/12 (2026-12-26) |
-| `npm run test:api-key-generate` | `tests/unit/test-api-key-generate.mjs` | 12/12 (2026-12-26) |
-| `npm run test:api-keys` | `tests/integration/test-api-keys.mjs` | 13/13 (2026-12-26) |
-| `npm run test:auth` | `tests/integration/test-auth.mjs` | 6/6 (2026-12-26) |
-| `npm run test:users` | `tests/integration/test-users.mjs` | 10/10 (2026-12-26) |
-| `npm run test:orgs` | `tests/integration/test-orgs.mjs` | 11/11 (2026-12-26) |
-| `npm run test:roles` | `tests/unit/test-roles.mjs` | 3/3 (2026-12-26) |
-| `npm run test:db-resilience` | `tests/unit/test-db-resilience.mjs` | 9/9 (2026-12-26) |
-| `npm run test:cost` | `tests/unit/test-cost.mjs` | 24/24 (2026-12-26) |
-| `npm run test:logging` | `tests/integration/test-logging.mjs` | 12/12 (2026-12-26) |
-| `npm run test:routing` | `tests/integration/test-routing.mjs` | 8/8 (2026-12-26) |
-| `npm run test:logs` | `tests/integration/test-logs.mjs`, `tests/integration/test-log-filters.mjs` | 26/26 (2026-12-26) |
-| `npm run test:log-filters` | `tests/integration/test-log-filters.mjs` | 20/20 (2026-12-26) |
-| `npm run test:models` | `tests/integration/test-models.mjs` | 2/2 (2026-12-26) |
-| `npm run test:seed-generator` | `tests/unit/test-seed-generator.mjs` | 15/15 (2026-12-26) |
-| `npm run test:seed-demo` | `tests/integration/test-seed-demo.mjs` | 7/7 (2026-12-26) |
-| `npm run test:errors` | `tests/integration/test-errors.mjs` | 3/3 (2026-12-26) |
-| `npm run test:e2e` | `e2e/smoke.spec.ts`, `e2e/auth.spec.ts`, `e2e/teams.spec.ts`, `e2e/keys.spec.ts` | 18/18 (2026-12-26) |
+| `npm run test:log-ownership` | `tests/integration/test-log-ownership.mjs` | 9/9 (2026-12-27) |
+| `npm run test:key-auth` | `tests/integration/test-key-auth.mjs` | 12/12 (2026-12-27) |
+| `npm run test:team-validation` | `tests/unit/test-team-validation.mjs` | 12/12 (2026-12-27) |
+| `npm run test:teams` | `tests/integration/test-teams.mjs` | 12/12 (2026-12-27) |
+| `npm run test:api-key-generate` | `tests/unit/test-api-key-generate.mjs` | 12/12 (2026-12-27) |
+| `npm run test:api-keys` | `tests/integration/test-api-keys.mjs` | 13/13 (2026-12-27) |
+| `npm run test:auth` | `tests/integration/test-auth.mjs` | 6/6 (2026-12-27) |
+| `npm run test:users` | `tests/integration/test-users.mjs` | 10/10 (2026-12-27) |
+| `npm run test:orgs` | `tests/integration/test-orgs.mjs` | 11/11 (2026-12-27) |
+| `npm run test:roles` | `tests/unit/test-roles.mjs` | 3/3 (2026-12-27) |
+| `npm run test:db-resilience` | `tests/unit/test-db-resilience.mjs` | 9/9 (2026-12-27) |
+| `npm run test:cost` | `tests/unit/test-cost.mjs` | 24/24 (2026-12-27) |
+| `npm run test:logging` | `tests/integration/test-logging.mjs` | 12/12 (2026-12-27) |
+| `npm run test:routing` | `tests/integration/test-routing.mjs` | 8/8 (2026-12-27) |
+| `npm run test:logs` | `tests/integration/test-logs.mjs`, `tests/integration/test-log-filters.mjs` | 26/26 (2026-12-27) |
+| `npm run test:log-filters` | `tests/integration/test-log-filters.mjs` | 20/20 (2026-12-27) |
+| `npm run test:models` | `tests/integration/test-models.mjs` | 2/2 (2026-12-27) |
+| `npm run test:seed-generator` | `tests/unit/test-seed-generator.mjs` | 15/15 (2026-12-27) |
+| `npm run test:seed-demo` | `tests/integration/test-seed-demo.mjs` | 7/7 (2026-12-27) |
+| `npm run test:errors` | `tests/integration/test-errors.mjs` | 3/3 (2026-12-27) |
+| `npm run test:prod-pages` | `tests/integration/test-production-pages.mjs` | 2/2 (2026-12-27) |
+| `npm run test:e2e` | `e2e/smoke.spec.ts`, `e2e/auth.spec.ts`, `e2e/teams.spec.ts`, `e2e/keys.spec.ts` | 18/18 (2026-12-27) |
 
-All suites above were run sequentially on 2026-12-26, and `npm run lint`, `npx tsc --noEmit` and `npm run build` passed on 2026-12-26. Playwright reported 18/18 passed with no browser console errors, uncaught page errors, failed network requests or unexpected 4xx/5xx. SD-01 `npm run seed:demo:write` seeded `Acme Corp (demo)` in DEV on 2026-12-26 after dry-run review and explicit approval (12,562 rows; 4 active + 1 revoked `seed:` keys; budgets ₹750/₹650/₹600/₹800; revoked-key 401s after `revoked_at`; no full keys stored or printed); manual demo-account browser checks at 1440×1000 passed for `/logs` (month of traffic, team names, status/model/date filters, clear filters), `/teams` (4 teams with budgets) and `/keys` (4 Active + 1 Revoked `seed:` key, prefixes only, no full key in HTML/body) with zero console/page/network errors. Manual API verification on a local dev server: `node --env-file=.env.local scripts/try-gateway.mjs` returned 200 with a real Groq answer using `GATEWAY_API_KEY`; the new row carried the key's org/team/key ids, the owning account's signed-in `/logs` showed it with team name, and the E2E user's `/logs` did not (ids/status codes only; no key printed). DEV check after tests showed 0 leftover `test_s10_` fixture rows and no leftover `test_sd01_` users/orgs. Rules and file map: `docs/testing.md`.
+All suites above were run sequentially on 2026-12-27, and `npm run lint`, `npx tsc --noEmit` and `npm run build` passed on 2026-12-27. Playwright reported 18/18 passed with no browser console errors, uncaught page errors, failed network requests or unexpected 4xx/5xx (one non-failing Clerk testing teardown log while the browser closed). `test:prod-pages` 2/2 passed on production `next build` + `next start`: healthy signed-in `/logs`, `/teams`, `/keys` streamed content with no false error log lines; bad `DATABASE_URL` showed generic error states + safe provision reasons with no secrets. Manual production-server Chromium checks at desktop/mobile and client navigation reported no console/page errors, HTTP 4xx/5xx or unexpected failed requests (only normal navigation/prefetch aborts) and no overflow. Prior 2026-12-26 record: SD-01 `npm run seed:demo:write` seeded `Acme Corp (demo)` in DEV on 2026-12-26 after dry-run review and explicit approval (12,562 rows; 4 active + 1 revoked `seed:` keys; budgets ₹750/₹650/₹600/₹800; revoked-key 401s after `revoked_at`; no full keys stored or printed); manual demo-account browser checks at 1440×1000 passed for `/logs` (month of traffic, team names, status/model/date filters, clear filters), `/teams` (4 teams with budgets) and `/keys` (4 Active + 1 Revoked `seed:` key, prefixes only, no full key in HTML/body) with zero console/page/network errors. Manual API verification on a local dev server: `node --env-file=.env.local scripts/try-gateway.mjs` returned 200 with a real Groq answer using `GATEWAY_API_KEY`; the new row carried the key's org/team/key ids, the owning account's signed-in `/logs` showed it with team name, and the E2E user's `/logs` did not (ids/status codes only; no key printed). DEV check after tests showed 0 leftover `test_s10_` fixture rows and no leftover `test_sd01_` users/orgs. Rules and file map: `docs/testing.md`.
 
 ## Open known issues
 
@@ -85,7 +88,6 @@ All suites above were run sequentially on 2026-12-26, and `npm run lint`, `npx t
 - Clerk is a development instance (strict usage limits; not for production). Node `/logs`/`teams` tests and Playwright require the Clerk/E2E env vars and network access to Clerk; missing env or unreachable Clerk fails the suites.
 - `scripts/seed-models.mjs` is repeatable but not concurrency-safe; `scripts/seed-demo.mjs` is idempotent per run but also not concurrency-safe.
 - `/logs`: offset pagination; two reads per request; leading-wildcard `ILIKE` search (no index); no provider, tags or user columns; Team column added; horizontal table scroll on narrow screens (accepted).
-- Pre-existing production `next start` logs `[logs] failed to load request logs (...)` once per `/logs` request though the page renders; not in `next dev`.
 - `tests/integration/test-errors.mjs` is a legacy CDP harness updated to load `.env.local` and follow signed-out auth behavior; E2E covers smoke + auth + teams + keys journeys only; no CI workflow. `scripts/try-gateway.mjs` is manual (local server, valid `GATEWAY_API_KEY` from `/keys`, Groq key, network).
 - `USD_TO_INR` exists only in ignored `.env.local`; absent rate records `cost_inr = 0`. Build has a lockfile-root warning; not addressed.
 
@@ -97,4 +99,4 @@ Deploy prerequisites are met: gateway key auth (S9) and org-scoped `/logs` (S10)
 
 ## Exact next task
 
-1. After the SD-01 PR (`feature/sd-01-seed`) merges into `dev`: promote `dev → main → qa → uat → prod` and deploy with Vercel (`chore/deploy-vercel`); SD-01 DEMO data stays in DEV only and is never seeded into QA/UAT/PROD without separate approval.
+1. After the `fix/logs-prod-error` PR merges into `dev`: promote `dev → main → qa → uat → prod` and deploy with Vercel (`chore/deploy-vercel`); SD-01 DEMO data stays in DEV only and is never seeded into QA/UAT/PROD without separate approval.
