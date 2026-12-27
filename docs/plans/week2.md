@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** AU-01 (sign up / login, first login creates org) · TM-01 (teams + budgets) · KY-01 (keys: show once, list prefix only, revoke) · GW-02 (gateway key auth) · SD-01 (seed script)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev`. At the end of the week: promote `dev → main → qa → uat → prod`, then deploy.
-> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged via PR #13 (`10f689b`); S6c/S7 merged via PR #14 (`2909eac`); S8 merged via PR #16 (`711b01c`); S9 merged via PR #17 (`b7f9290`); S10 merged via PR #18 (`f79c232`); LF line endings merged via PR #19 (`fcf778e`); SD-01 implemented on `feature/sd-01-seed` (PR into `dev` pending review; DEV seeded 2026-12-26). Next: promote and deploy. Update this file's checklist as slices merge.
+> **Status:** S6a merged into `dev` via PR #12 (`d1cc17d`); S6b merged via PR #13 (`10f689b`); S6c/S7 merged via PR #14 (`2909eac`); S8 merged via PR #16 (`711b01c`); S9 merged via PR #17 (`b7f9290`); S10 merged via PR #18 (`f79c232`); LF line endings merged via PR #19 (`fcf778e`); SD-01 merged via PR #20 (`b92a4e9`); production prerender fix merged via PR #21 (`0c0aca9`); dev-only demo deployment done at https://tollgate-chi-ecru.vercel.app (2026-12-27). **Week 2 complete apart from the code promotions** `dev → main → qa → uat → prod`. Update this file's checklist as slices merge.
 
 ---
 
@@ -348,11 +348,9 @@ The `org_id` **always** comes from the session on the server, never from the URL
 
 ### End of week — Promote and deploy · `chore/deploy-vercel`
 
-1. Promote `dev → main → qa → uat → prod` (merge commits, one PR per step).
-2. Create a **separate PROD Neon database**; apply migrations `0000`–`0007` there (explicit approval); seed **model prices only** (no fake traffic).
-3. Vercel: import repo, set **Production Branch = `prod`**, add env vars (Groq key, PROD `DATABASE_URL`, `USD_TO_INR`, Clerk keys).
-4. Clerk: check whether a production instance (custom domain) is needed or the development instance is acceptable for a demo URL. The agent verifies in Clerk's docs.
-5. Smoke test on the live URL: sign up → create team → create key → SDK request → see it on `/logs`.
+- **Status:** Dev-only demo deployment done (2026-12-27): https://tollgate-chi-ecru.vercel.app (Vercel project `tollgate`, Production Branch = `dev`, Ignored Build Step skips every other branch). It uses the DEV Neon database shared with local tests (safe: org-scoped data, self-cleaning test data; never point tests at the demo account), function region `sin1` to match Neon `ap-southeast-1`, and the Clerk development instance on the `*.vercel.app` URL ("Development mode" badge expected) with Clerk sign-ups **Restricted** until the Week 3 rate limits (S13) and budget counter (S14) exist. `main`/`qa`/`uat`/`prod` have no deployments. Required Vercel env vars (names only): `DATABASE_URL`, `GROQ_API_KEY`, `USD_TO_INR`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`; `E2E_*`, `GATEWAY_API_KEY` and `SEED_DEMO_EMAIL` stay local-only. Full details: `docs/architecture.md` "Deployment".
+- **Smoke test:** live checks against the URL passed (home 200, signed-out `/logs` redirect to `/sign-in`, `/sign-in` 200, gateway 401 responses with exact `invalid_api_key` shape, real-key `try-gateway.mjs` 200 with a Groq answer, newest DEV `request_logs` row carrying the key's org/team/key ids, `groq`, status 200 and non-zero `cost_inr`).
+- **Remaining:** promote `dev → main → qa → uat → prod` (merge commits, one PR per step; these branches receive code only, no deployments). This supersedes the original plan's `prod` deployment/separate PROD database/Clerk decision for now: a production environment would still need its own database, migrations and Clerk decision with separate approval.
 
 ---
 
@@ -424,8 +422,8 @@ All errors use OpenAI's shape: `{ "error": { "message", "type", "code" } }`.
 - [x] S9: gateway returns 401 for bad keys; provider never called for them
 - [x] S10: log rows carry org/team/key; `/logs` shows only your org
 - [x] Seed: 30 days of demo traffic in DEV, removable (2026-12-26; `seed:demo:clean` available)
-- [ ] Promoted `dev → main → qa → uat → prod`
-- [ ] Deployed: a stranger can sign up on the live URL, create a team and key, send an SDK request, and see it on `/logs` within a minute
+- [ ] Promoted `dev → main → qa → uat → prod` (Week 2 complete apart from these code promotions)
+- [x] Deployed dev-only demo at https://tollgate-chi-ecru.vercel.app (2026-12-27; Vercel `tollgate`, Production Branch = `dev`, DEV Neon database, region `sin1`, Clerk development instance with sign-ups Restricted until Week 3; smoke-tested)
 
 ## 12. Decisions (confirmed 2026-12-22)
 
