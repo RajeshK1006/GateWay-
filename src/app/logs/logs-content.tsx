@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { describeDbError } from "@/lib/db/errors";
@@ -21,6 +22,7 @@ import { LogsFilters } from "./logs-filters";
 import { RequestLogsTable } from "./request-logs-table";
 
 type LogsContentProps = {
+  orgId: string;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
@@ -95,13 +97,18 @@ function EmptyState({
 
   return (
     <StatePanel
-      title="No request logs yet"
-      description="Send a request through the gateway and it will appear here."
+      title="No requests yet"
+      description="Create an API key on /keys and send your first request."
+      action={
+        <Button asChild variant="outline" size="sm">
+          <Link href="/keys">Create an API key</Link>
+        </Button>
+      }
     />
   );
 }
 
-function ErrorState() {
+export function ErrorState() {
   return (
     <StatePanel
       title="Request logs are temporarily unavailable"
@@ -188,7 +195,7 @@ function LogsPagination({
   );
 }
 
-export async function LogsContent({ searchParams }: LogsContentProps) {
+export async function LogsContent({ orgId, searchParams }: LogsContentProps) {
   const params = await searchParams;
   const page = parsePageNumber(params.page);
   const { filters, fromDate, toDateExclusive, invalidDateRange } =
@@ -199,14 +206,21 @@ export async function LogsContent({ searchParams }: LogsContentProps) {
 
   try {
     if (invalidDateRange) {
-      options = await getRequestLogsFilterOptions();
+      options = await getRequestLogsFilterOptions(orgId);
     } else {
       [options, result] = await Promise.all([
-        getRequestLogsFilterOptions(),
-        getRequestLogsPage({ page, filters, fromDate, toDateExclusive }),
+        getRequestLogsFilterOptions(orgId),
+        getRequestLogsPage(orgId, {
+          page,
+          filters,
+          fromDate,
+          toDateExclusive,
+        }),
       ]);
     }
   } catch (error) {
+    // Let Next.js handle redirects and framework render signals.
+    unstable_rethrow(error);
     // Keep the message safe: no connection string, SQL, or credentials.
     console.error(
       `[logs] failed to load request logs (${describeDbError(error)})`,
