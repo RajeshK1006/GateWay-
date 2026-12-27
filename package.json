@@ -31,7 +31,12 @@
     "test:teams": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-teams.mjs",
     "test:api-key-generate": "node --test tests/unit/test-api-key-generate.mjs",
     "test:api-keys": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-api-keys.mjs",
-    "test:key-auth": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-key-auth.mjs"
+    "test:key-auth": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-key-auth.mjs",
+    "test:seed-generator": "node --test tests/unit/test-seed-generator.mjs",
+    "test:seed-demo": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-seed-demo.mjs",
+    "seed:demo": "node --env-file=.env.local scripts/seed-demo.mjs",
+    "seed:demo:write": "node --env-file=.env.local scripts/seed-demo.mjs --yes-dev",
+    "seed:demo:clean": "node --env-file=.env.local scripts/seed-demo.mjs --clean --yes-dev"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.3",
