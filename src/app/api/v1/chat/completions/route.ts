@@ -202,15 +202,9 @@ export async function POST(request: Request) {
       return await modelNotFound(body.model);
     }
 
-    const apiKey = process.env[providerConfig.apiKeyEnvVar];
+    const apiKey = process.env[providerConfig.apiKeyEnvVar]?.trim();
     if (!apiKey) {
-      scheduleLog({ status: 500, model: body.model, provider: null });
-      return errorResponse(
-        500,
-        "server_error",
-        "missing_api_key",
-        `${providerConfig.apiKeyEnvVar} is not configured on the server.`,
-      );
+      return await modelNotFound(body.model);
     }
 
     provider = parsedModel.provider;

@@ -195,6 +195,7 @@ export async function startProductionNextServer(envOverrides = {}) {
  */
 export async function createStubProvider() {
   let mode = "usage";
+  let customUsage;
   const requests = [];
   const responses = [];
 
@@ -253,6 +254,8 @@ export async function createStubProvider() {
           completion_tokens: 5,
           total_tokens: 16,
         };
+      } else if (mode === "custom" && customUsage !== undefined) {
+        body.usage = customUsage;
       }
 
       responses.push(body);
@@ -273,6 +276,10 @@ export async function createStubProvider() {
     url: `http://127.0.0.1:${port}/chat/completions`,
     setMode(nextMode) {
       mode = nextMode;
+    },
+    setUsage(usage) {
+      mode = "custom";
+      customUsage = usage;
     },
     getRequests() {
       return requests;

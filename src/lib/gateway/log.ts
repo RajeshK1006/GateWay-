@@ -3,6 +3,7 @@ import { describeDbError, withDbRetry } from "@/lib/db/errors";
 import { getModelPricing } from "@/lib/db/models";
 import { requestLogs } from "@/lib/db/schema";
 import { calculateCostInr, parseUsdToInr } from "@/lib/gateway/cost";
+import { extractTokenUsage, nonNegativeInteger } from "@/lib/gateway/usage";
 
 export type RequestLogInput = {
   model: string | null;
@@ -20,40 +21,6 @@ export type RequestLogInput = {
    */
   responseBody?: ArrayBuffer;
 };
-
-function nonNegativeInteger(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    return 0;
-  }
-
-  return Math.floor(value);
-}
-
-function extractTokenUsage(body?: ArrayBuffer): {
-  promptTokens: number;
-  completionTokens: number;
-} {
-  if (!body) {
-    return { promptTokens: 0, completionTokens: 0 };
-  }
-
-  try {
-    const parsed = JSON.parse(new TextDecoder().decode(body)) as {
-      usage?: {
-        prompt_tokens?: unknown;
-        completion_tokens?: unknown;
-      };
-    };
-
-    return {
-      promptTokens: nonNegativeInteger(parsed?.usage?.prompt_tokens),
-      completionTokens: nonNegativeInteger(parsed?.usage?.completion_tokens),
-    };
-  } catch {
-    // Streaming/SSE or other non-JSON bodies have no usage we can read yet.
-    return { promptTokens: 0, completionTokens: 0 };
-  }
-}
 
 async function resolveCostInr(input: {
   provider: string | null;
@@ -121,6 +88,7 @@ export async function logRequest(input: RequestLogInput): Promise<void> {
     }
 
     const { promptTokens, completionTokens } = extractTokenUsage(
+      input.provider,
       input.responseBody,
     );
     const costInr = await resolveCostInr({

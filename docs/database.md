@@ -56,6 +56,32 @@ These constraints exist for data correctness, not query performance; do not exte
 - No indexes were added on the audit FK columns. PostgreSQL does not automatically index foreign-key columns, so deleting a user scans `request_logs` (and the other referencing tables). Accepted for now; revisit with real data if delete performance matters.
 - First-visit provisioning: `getCurrentUser()` selects the `users` row by `clerk_user_id` first and only calls Clerk's server `currentUser()` when the row is missing (to get `email`/`name` for the insert). Email and name are not synced on later visits (insert only). `getOrCreateOwnedOrg()` selects the user's owner membership first; if missing it creates the `orgs` row + owner `memberships` row in one atomic SQL statement (data-modifying CTE) so a failed membership insert rolls back the org too; on a unique violation it selects the winner's membership again. Org name is `<first name>'s org`, falling back to `<email local part>'s org`, then `My org`; `plan = 'free'`; `created_by`/`updated_by` are the user's id. The installed Neon HTTP driver has no interactive transactions (`db.transaction` throws); do not use it for provisioning.
 
+## Model catalogue (DEV, checked 2026-12-28)
+
+Pricing rows in `models` are list prices in USD per million tokens. Counts after the 2026-12-28 DEV seed: **Groq 3, Gemini 6, OpenAI 0 (9 total)**. `scripts/seed-models.mjs` finds rows by `(provider, model_name)`, updates prices for existing rows and inserts missing rows; existing `request_logs.cost_inr` values are never recalculated.
+
+- Price sources (all checked **2026-12-28**):
+  - Groq: `https://console.groq.com/docs/models` and per-model pages `https://console.groq.com/docs/model/<id>` (for example `https://console.groq.com/docs/model/openai/gpt-oss-20b`).
+  - Gemini: `https://ai.google.dev/gemini-api/docs/pricing`.
+  - OpenAI: `https://platform.openai.com/docs/pricing`. No OpenAI models are seeded: the current DEV OpenAI key has no credits (`credit_balance_exhausted` / `insufficient_quota` on every chat probe), and `gpt-5.3-codex` is not supported on `v1/chat/completions`. Enabling OpenAI later needs only the provider key env var and seed rows.
+- Seeded rows (input/output USD per million tokens):
+
+| Provider | `model_name` | Input | Output | Source |
+| --- | --- | --- | --- | --- |
+| `groq` | `openai/gpt-oss-20b` | 0.17 | 0.36 | Groq model pages (refreshed 2026-12-28) |
+| `groq` | `openai/gpt-oss-120b` | 0.33 | 0.71 | Groq model pages (refreshed 2026-12-28) |
+| `groq` | `qwen/qwen3.8-27b` | 0.80 | 4.00 | Groq model pages (new 2026-12-28) |
+| `gemini` | `gemini-3-flash-preview` | 0.50 | 3.00 | Gemini pricing page |
+| `gemini` | `gemini-3.1-flash-lite` | 0.25 | 1.50 | Gemini pricing page |
+| `gemini` | `gemini-3.5-flash-lite` | 0.30 | 2.50 | Gemini pricing page |
+| `gemini` | `gemini-3.6-flash` | 0.75 | 3.75 | Gemini pricing page |
+| `gemini` | `gemini-4-hydrogen` | 1.50 | 7.50 | Gemini pricing page |
+| `gemini` | `gemini-helium` | 1.50 | 7.50 | Gemini pricing page |
+
+Known upcoming price change: gemini-3.6-flash $0.75/$3.75 → $1.50/$7.50 on 2027-01-01 — update the models row then (prices are not effective-dated; past rows keep their stored cost).
+
+Note: `gemini` row names are bare model ids as accepted by the OpenAI-compatible endpoint (the `models/` prefix from Gemini's model list is not stored). Excluded non-chat models and unverified/unpriced candidates are not seeded.
+
 ## Required environment variables
 
 - `DATABASE_URL` (secret): PostgreSQL connection string for the target environment (DEV/QA/UAT/PROD).
@@ -204,7 +230,7 @@ For each migration, add a row/entry with: migration ID/filename, timestamp, desc
 
 All Week 2 migrations through `0007_api_keys` (S8) are applied in DEV only. No further migration is planned yet; S9 gateway key auth adds no migration. QA/UAT/PROD need separate explicit approval before applying the same reviewed migration files.
 
-- Approved pricing seed (`scripts/seed-models.mjs`): executed in DEV only (2026-12-14 insert path, 2026-12-15 update path); 2 pricing rows verified. Not executed in QA/UAT/PROD.
+- Approved pricing seed (`scripts/seed-models.mjs`): executed in DEV only (2026-12-14 insert path, 2026-12-15 update path; refreshed/expanded 2026-12-28 with explicit approval: 2 Groq prices updated, 1 Groq row inserted, 6 Gemini rows inserted, 0 OpenAI rows — 9 rows total, repeated run updated all 9 idempotently). Not executed in QA/UAT/PROD. Existing `request_logs` keep their stored `cost_inr` values.
 - Approved demo seed (SD-01, `scripts/seed-demo.mjs`): executed in DEV only (2026-12-26, after dry-run review and explicit approval; `--clean` available but not run against the demo org). It writes only the `Acme Corp (demo)` org (`plan = 'free'`) owned by the existing Clerk user resolved from `SEED_DEMO_EMAIL`: 4 teams (Platform ₹750, Search ₹650, Support Bot ₹600, Data Science ₹800), 4 active `seed: <team>` keys + 1 revoked `seed: Old CI key` on Platform (`revoked_at` ≈ 10 days before run; all 401 rows attributed to it and dated strictly after `revoked_at`; no non-401 row uses it), and 12,562 `request_logs` rows over 30 days (feature_tag `seed:<feature>`, 15 `@acme.example` user tags, `model` and `provider = 'groq'` stored separately, only `models`-table models, `cost_inr` via the existing `calculateCostInr`/`USD_TO_INR`, ~95% status 200 with 400/401/502/503 errors at 0 tokens/cost 0). Token ranges were tuned to **3× the first-pass ranges** with model prices unchanged because the first pass produced only INR 616.35 month-to-date (below the INR 1,500–2,500 target): RAG/search prompt 18k–42k/completion 900–3,600; code review 9k–27k/1,200–4,500; summaries/analytics 6k–18k/600–2,400; chat/support 2.4k–7.5k/450–1,800. The approved DEV write produced INR 2,034.44 month-to-date. `seed:demo:clean` deletes only the demo org's `request_logs` (`feature_tag LIKE 'seed:%'`), `api_keys`, `memberships`, `teams`, `orgs` in FK order and keeps the user row; no migration/schema change. Never run seed write/clean against QA/UAT/PROD without separate explicit approval; test suites use `test_sd01_`-prefixed users/orgs and clean them up.
 - Code on `qa`, `uat` or `prod` does not mean those databases are migrated; each environment needs separate explicit approval before any migration is applied.
 - Detailed dates, hashes and verification notes: `docs/migrations/README.md` and the per-migration files in `docs/migrations/`.
