@@ -14,6 +14,9 @@ import {
 describe("auth route rules (pure)", () => {
   it("protects dashboard routes and their subpaths", () => {
     for (const pathname of [
+      "/dashboard",
+      "/dashboard/",
+      "/dashboard/team",
       "/logs",
       "/logs/",
       "/logs/123",

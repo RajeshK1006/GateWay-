@@ -153,8 +153,8 @@ test("home page renders and primary navigation works", async ({ page }) => {
   await expect(
     page.getByRole("heading", { level: 1, name: "LLM Gateway" }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Overview", exact: true }))
-    .toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Dashboard", exact: true }))
+    .toBeVisible();
   await expect(page.getByRole("link", { name: "View request logs" }))
     .toBeVisible();
 
