@@ -1,6 +1,6 @@
 ﻿# PROJECT_CONTEXT.md
 
-Current state only; read `AGENTS.md` first. Last updated: 2026-12-29 (SD-01 four-org demo seed: Acme, Nimbus, Kirana and Orbit demo orgs written to DEV with multi-provider traffic; PR into `dev` opened from `feature/sd-01-multi-org`). Older detail and dated history: `docs/history/PROJECT_HISTORY.md`.
+Current state only; read `AGENTS.md` first. Last updated: 2026-12-29 (PR #28 merged into `dev`: DEV holds 4 demo orgs; Week 3 plan added at `docs/plans/week3.md`; demo-owner Clerk fixes recorded). Older detail and dated history: `docs/history/PROJECT_HISTORY.md`.
 
 Status vocabulary: **Implemented** (code exists) · **Tested** (tests run) · **Verified** (confirmed with evidence) · **Pending** (not started) · **In progress** (partial) · **Blocked** (needs decision/input).
 
@@ -9,18 +9,18 @@ Status vocabulary: **Implemented** (code exists) · **Tested** (tests run) · **
 | Branch | Commit | State |
 |---|---|---|
 | `main` | `8061e78` (PR #5) | Stable. PRs #1–#5 squash-merged: `d1c9ca6`, `9e7d34b`, `78394fe`, `bc59f1f`, `8061e78`. |
-| `dev` | `3bfdce5` (PR #27) | Integration branch; PR #12 merged S6a Clerk auth wiring, PR #13 merged S6b users + audit FKs, PR #14 merged S6c orgs/memberships + first-visit org provisioning, PR #15 merged S7 teams + `/teams` page, PR #16 merged S8 API keys + `/keys` page, PR #17 merged S9 GW-02 gateway key auth, PR #18 merged S10 GW-08/DB-02 log ownership + org-scoped `/logs`, PR #19 merged LF line endings, PR #20 merged SD-01 demo seed, PR #21 merged the production prerender fix, PR #22 merged the dev-only Vercel deployment record, PR #27 merged the GW-05 multi-provider extension (Gemini + OpenAI providers, usage normalisation, 9-model price seed). Deployed dev-only to Vercel. |
+| `dev` | `bca1e4c` (PR #28) | Integration branch; PR #12 merged S6a Clerk auth wiring, PR #13 merged S6b users + audit FKs, PR #14 merged S6c orgs/memberships + first-visit org provisioning, PR #15 merged S7 teams + `/teams` page, PR #16 merged S8 API keys + `/keys` page, PR #17 merged S9 GW-02 gateway key auth, PR #18 merged S10 GW-08/DB-02 log ownership + org-scoped `/logs`, PR #19 merged LF line endings, PR #20 merged SD-01 demo seed, PR #21 merged the production prerender fix, PR #22 merged the dev-only Vercel deployment record, PR #27 merged the GW-05 multi-provider extension (Gemini + OpenAI providers, usage normalisation, 9-model price seed), PR #28 merged the SD-01 four-org demo seed (Acme, Nimbus, Kirana, Orbit; DEV holds 4 demo orgs). Deployed dev-only to Vercel. |
 | `feature/sd-01-seed` | `0673a9a` | Merged into `dev` via PR #20 (`b92a4e9`). No migration. |
 | `fix/logs-prod-error` | `7753c02` | Merged into `dev` via PR #21 (`0c0aca9`). No migration. |
 | `chore/deploy-dev-vercel` | `6d26c68` | Merged into `dev` via PR #22 (`6d26c68`); records the dev-only Vercel deployment, adds `GATEWAY_BASE_URL` to `try-gateway.mjs`, docs + live smoke test. No migration. |
 | `feature/gw-05-multi-provider` | `ec3c0ca` | Merged into `dev` via PR #27 (`3bfdce5`): Gemini + OpenAI provider config, unset-key semantics, usage normalisation, Groq/Gemini seed rows. No migration. |
-| `feature/sd-01-multi-org` | from `3bfdce5` | SD-01 four demo customer orgs (Acme, Nimbus, Kirana, Orbit) with multi-provider traffic; PR opened into `dev` (not merged). No migration. |
+| `feature/sd-01-multi-org` | `918b67e` | Merged into `dev` via PR #28 (`bca1e4c`): SD-01 four demo customer orgs (Acme, Nimbus, Kirana, Orbit) with multi-provider traffic. No migration. |
 | `qa` | `69e0560` (PR #6) | Promotion merge commit; contains `8061e78`. |
 | `uat` | `84c32f7` (PR #7) | Promotion merge commit; contains `8061e78`. |
 | `prod` | `cc2b241` (PR #8) | Promotion merge commit; contains `8061e78`. |
 | `master` | `415423d` | Initial publication; unused. |
 
-Local `main`, `dev`, `master` match origin; local `qa`, `uat`, `prod` are behind (`2452df7`, `260099e`, `fc0487c`). `feature/sd-01-seed` merged into `dev` via PR #20; `fix/logs-prod-error` merged into `dev` via PR #21; `feature/gw-05-multi-provider` merged into `dev` via PR #27. Only remote is `origin`; old feature/fix tips preserved. **Deployment:** dev-only Vercel demo live at https://tollgate-chi-ecru.vercel.app (Vercel project `tollgate`); `main`/`qa`/`uat`/`prod` have no deployments.
+Local `main`, `dev`, `master` match origin; local `qa`, `uat`, `prod` are behind (`2452df7`, `260099e`, `fc0487c`). `feature/sd-01-seed` merged into `dev` via PR #20; `fix/logs-prod-error` merged into `dev` via PR #21; `feature/gw-05-multi-provider` merged into `dev` via PR #27; `feature/sd-01-multi-org` merged into `dev` via PR #28. Only remote is `origin`; old feature/fix tips preserved. **Deployment:** dev-only Vercel demo live at https://tollgate-chi-ecru.vercel.app (Vercel project `tollgate`); `main`/`qa`/`uat`/`prod` have no deployments.
 
 ## Migrations applied per environment
 
@@ -104,12 +104,13 @@ All suites above were run sequentially on 2026-12-29: all 22 Node suites passed 
 
 None from `docs/plans/week2.md` §12: all confirmed 2026-12-22 (Clerk dev instance; orgs/roles in our tables; just-in-time rows, no webhooks; audit FKs on all tables in S6b; unique exceptions approved, partial unique owner index approved 2026-12-23; `api_keys.key_hash` confirmed again 2026-12-25; `@clerk/nextjs`, `@clerk/testing`, Zod approved and installed; S6a/S6b/S6c split and `0003`–`0007` renumbering).
 
-Week 2 is complete apart from the code promotions and the SD-01 four-org PR merge: the dev-only Vercel demo deployment is live at https://tollgate-chi-ecru.vercel.app (DEV Neon database, Clerk development instance with sign-ups Restricted until Week 3). `main`/`qa`/`uat`/`prod` still only hold code and have no deployments.
+**Week 3:** the plan is at `docs/plans/week3.md`; its §12 decisions must be confirmed by the user before S11 starts.
+
+Week 2 is complete apart from the code promotions: PR #28 merged the SD-01 four-org seed into `dev` (DEV holds 4 demo orgs) and the dev-only Vercel demo deployment is live at https://tollgate-chi-ecru.vercel.app (DEV Neon database, Clerk development instance with sign-ups Restricted until Week 3). `main`/`qa`/`uat`/`prod` still only hold code and have no deployments.
 
 ## Exact next task
 
-1. Add `docs/plans/week3.md` (Week 3 plan: KPI cards/charts, breakdowns, Redis rate limit, Redis budget, `team_lead`, streaming) and confirm scope with the user.
-2. Implement Week 3 S11 after the plan is approved.
-3. Promote `dev → main → qa → uat → prod` using merge commits (one environment at a time, after approval).
+1. Promote `dev → main → qa → uat → prod` using merge commits (one environment at a time, after approval).
+2. Implement Week 3 S11 after the Week 3 §12 decisions are confirmed.
 
 DEV holds 4 demo orgs (Acme, Nimbus, Kirana, Orbit) with multi-provider traffic; SD-01 demo data stays in DEV only and is never seeded into QA/UAT/PROD without separate approval.

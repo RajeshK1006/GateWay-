@@ -35,7 +35,7 @@ Then read only what the task needs:
 | UI, layout, colours, typography, components | `docs/design-system.md` |
 | Database schema, queries, migrations, seed | `docs/database.md` |
 | Git branches, commits, pushes, PRs, promotion | `docs/git-workflow.md` |
-| The Week 2 plan | `docs/plans/week2.md` |
+| A week plan | only the relevant slice section of `docs/plans/week<N>.md` |
 | A past migration record | `docs/migrations/` |
 
 Never read unless I ask: `docs/product/` (BRD/PRD) and `docs/history/` (archive). The BRD/PRD is the product-requirements authority; read it when the task depends on a requirement. Resolve any conflict between documents by asking me.
