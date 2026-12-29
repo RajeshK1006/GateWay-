@@ -14,6 +14,8 @@ const baseUrl = (
 ).replace(/\/+$/, "");
 const baseURL = `${baseUrl}/api/v1`;
 const target = new URL(baseURL);
+const model =
+  process.env.GATEWAY_MODEL?.trim() || "groq/openai/gpt-oss-20b";
 
 console.log(`Gateway target host: ${target.host}`);
 
@@ -24,7 +26,7 @@ const client = new OpenAI({
 
 async function main() {
   const response = await client.chat.completions.create({
-    model: "groq/openai/gpt-oss-20b",
+    model,
     messages: [
       {
         role: "user",

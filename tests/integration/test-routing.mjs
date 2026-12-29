@@ -31,11 +31,10 @@ async function readValidGroqModelIds() {
   const rows = await sql.query(
     `select provider, model_name
        from public.models
-      where provider = 'groq' and model_name is not null
-      order by provider || '/' || model_name`,
+      where provider = 'groq' and model_name is not null`,
   );
 
-  return rows.map((row) => `${row.provider}/${row.model_name}`);
+  return rows.map((row) => `${row.provider}/${row.model_name}`).sort();
 }
 
 async function assertModelNotFound(result, requestedModel, expectedValidIds) {
@@ -72,6 +71,11 @@ describe(
       stub = await createStubProvider();
       server = await startNextServer({
         GROQ_CHAT_COMPLETIONS_URL: stub.url,
+        // Keep this suite Groq-only: unset-key providers are not configured,
+        // so only Groq ids are valid here (multi-provider ids are covered by
+        // `test-providers.mjs`).
+        GEMINI_API_KEY: "",
+        OPENAI_API_KEY: "",
       });
     });
 

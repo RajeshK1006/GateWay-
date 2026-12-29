@@ -19,18 +19,64 @@ if (!databaseUrl) {
 
 const sql = neon(databaseUrl);
 
+// Prices checked 2026-12-28 from official provider pages:
+// - Groq: https://console.groq.com/docs/models and per-model pages
+// - Gemini: https://ai.google.dev/gemini-api/docs/pricing
+// See docs/database.md for per-row source URLs and known upcoming changes.
 const seedRows = [
   {
     provider: "groq",
     modelName: "openai/gpt-oss-20b",
-    inputUsdPerM: "0.075000",
-    outputUsdPerM: "0.300000",
+    inputUsdPerM: "0.170000",
+    outputUsdPerM: "0.360000",
   },
   {
     provider: "groq",
     modelName: "openai/gpt-oss-120b",
-    inputUsdPerM: "0.150000",
-    outputUsdPerM: "0.600000",
+    inputUsdPerM: "0.330000",
+    outputUsdPerM: "0.710000",
+  },
+  {
+    provider: "groq",
+    modelName: "qwen/qwen3.8-27b",
+    inputUsdPerM: "0.800000",
+    outputUsdPerM: "4.000000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-3-flash-preview",
+    inputUsdPerM: "0.500000",
+    outputUsdPerM: "3.000000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-3.1-flash-lite",
+    inputUsdPerM: "0.250000",
+    outputUsdPerM: "1.500000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-3.5-flash-lite",
+    inputUsdPerM: "0.300000",
+    outputUsdPerM: "2.500000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-3.6-flash",
+    inputUsdPerM: "0.750000",
+    outputUsdPerM: "3.750000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-4-hydrogen",
+    inputUsdPerM: "1.500000",
+    outputUsdPerM: "7.500000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-helium",
+    inputUsdPerM: "1.500000",
+    outputUsdPerM: "7.500000",
   },
 ];
 
