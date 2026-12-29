@@ -10,8 +10,122 @@ export const LOGS_SEARCH_MAX_LENGTH = 100;
 const MAX_MODEL_LENGTH = 100;
 const MIN_DATE_YEAR = 1000;
 const MAX_DATE_YEAR = 9999;
-const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Shared IST (Asia/Kolkata) calendar helpers.
+ *
+ * IST is a fixed +05:30 offset with no daylight-saving transitions, so plain
+ * millisecond/UTC-date arithmetic is exact and has no dependency on the host
+ * time zone. `/logs` date filters and the dashboard reuse these helpers
+ * instead of duplicating time-zone logic.
+ */
+export const IST_TIME_ZONE = "Asia/Kolkata";
+export const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
+/**
+ * Convert a validated `YYYY-MM-DD` date to the UTC instant of IST midnight.
+ */
+export function toIstStartOfDay(value: string): Date | null {
+  const match = ISO_DATE_PATTERN.exec(value);
+
+  if (!match) {
+    return null;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  return new Date(Date.UTC(year, month - 1, day) - IST_OFFSET_MS);
+}
+
+/**
+ * Convert a validated end date to the following IST midnight. The SQL
+ * condition uses `<` for this value, so the selected end day is inclusive.
+ */
+export function toIstStartOfNextDay(value: string): Date | null {
+  const match = ISO_DATE_PATTERN.exec(value);
+
+  if (!match) {
+    return null;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  return new Date(Date.UTC(year, month - 1, day + 1) - IST_OFFSET_MS);
+}
+
+/**
+ * Format an instant as its IST calendar date (`YYYY-MM-DD`).
+ */
+export function toIstDateString(instant: Date): string {
+  const shifted = new Date(instant.getTime() + IST_OFFSET_MS);
+  const year = shifted.getUTCFullYear();
+  const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(shifted.getUTCDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Add (or subtract) calendar days to an IST `YYYY-MM-DD` date string. Uses
+ * UTC date arithmetic because IST has no DST transitions.
+ */
+export function addIstDays(value: string, days: number): string {
+  const match = ISO_DATE_PATTERN.exec(value);
+
+  if (!match) {
+    throw new Error(`Invalid IST date: ${value}`);
+  }
+
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days),
+  );
+
+  return toIstDateString(new Date(date.getTime() - IST_OFFSET_MS));
+}
+
+const istDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  timeZone: IST_TIME_ZONE,
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+const istShortDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  timeZone: IST_TIME_ZONE,
+  day: "2-digit",
+  month: "short",
+});
+
+/**
+ * Format a validated `YYYY-MM-DD` IST date as `29 Dec 2026`.
+ */
+export function formatIstDate(value: string): string {
+  const start = toIstStartOfDay(value);
+
+  if (!start) {
+    return value;
+  }
+
+  return istDateFormatter.format(start);
+}
+
+/**
+ * Format a validated `YYYY-MM-DD` IST date as `29 Dec` for compact axis labels.
+ */
+export function formatIstShortDate(value: string): string {
+  const start = toIstStartOfDay(value);
+
+  if (!start) {
+    return value;
+  }
+
+  return istShortDateFormatter.format(start);
+}
 
 export type RequestLogFilters = {
   q: string | null;
@@ -117,42 +231,6 @@ function parseDate(value: string | string[] | undefined): string | null {
   return raw;
 }
 
-/**
- * Convert a validated `YYYY-MM-DD` date to the UTC instant of IST midnight.
- * IST is a fixed +05:30 offset and has no daylight-saving transitions.
- */
-export function toIstStartOfDay(value: string): Date | null {
-  const match = ISO_DATE_PATTERN.exec(value);
-
-  if (!match) {
-    return null;
-  }
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-
-  return new Date(Date.UTC(year, month - 1, day) - IST_OFFSET_MS);
-}
-
-/**
- * Convert a validated end date to the following IST midnight. The SQL
- * condition uses `<` for this value, so the selected end day is inclusive.
- */
-export function toIstStartOfNextDay(value: string): Date | null {
-  const match = ISO_DATE_PATTERN.exec(value);
-
-  if (!match) {
-    return null;
-  }
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-
-  return new Date(Date.UTC(year, month - 1, day + 1) - IST_OFFSET_MS);
-}
-
 export function parseRequestLogFilters(
   searchParams: Record<string, string | string[] | undefined>,
 ): ParsedRequestLogFilters {
@@ -223,21 +301,4 @@ export function buildLogsHref(
 
   const query = params.toString();
   return query ? `/logs?${query}` : "/logs";
-}
-
-const dateFormatter = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata",
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
-
-export function formatIstDate(value: string): string {
-  const start = toIstStartOfDay(value);
-
-  if (!start) {
-    return value;
-  }
-
-  return dateFormatter.format(start);
 }

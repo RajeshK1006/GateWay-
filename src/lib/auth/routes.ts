@@ -9,7 +9,12 @@
 export const SIGN_IN_PATH = "/sign-in";
 export const SIGN_UP_PATH = "/sign-up";
 
-export const PROTECTED_ROUTE_PREFIXES = ["/logs", "/teams", "/keys"] as const;
+export const PROTECTED_ROUTE_PREFIXES = [
+  "/dashboard",
+  "/logs",
+  "/teams",
+  "/keys",
+] as const;
 export const PUBLIC_EXACT_ROUTES = ["/"] as const;
 export const PUBLIC_ROUTE_PREFIXES = [
   SIGN_IN_PATH,

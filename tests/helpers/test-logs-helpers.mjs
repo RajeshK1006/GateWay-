@@ -495,6 +495,10 @@ export async function fetchKeysPage(server) {
   return fetchAuthenticatedPage(server, "/keys");
 }
 
+export async function fetchDashboardPage(server, query = "") {
+  return fetchAuthenticatedPage(server, `/dashboard${query}`);
+}
+
 export async function getE2eOwnerOrg(server) {
   const { findOwnerMembershipByClerkUserId } = await import(
     "./request-log-fixtures.mjs"

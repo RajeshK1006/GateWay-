@@ -59,7 +59,7 @@ test("API keys nav link opens /keys and generates a show-once key that can be re
 
   await page.goto("/");
 
-  for (const label of ["Overview", "Request logs", "Teams", "API keys"]) {
+  for (const label of ["Dashboard", "Request logs", "Teams", "API keys"]) {
     const link = page.getByRole("link", { name: label, exact: true });
     await expect(link, `${label} nav link`).toBeVisible();
     await expect(link, `${label} nav link stays on one line`).toHaveCSS(

@@ -6,6 +6,11 @@ import { clerk, clerkSetup } from "@clerk/testing/playwright";
 import { chromium, type FullConfig } from "@playwright/test";
 import { neon } from "@neondatabase/serverless";
 import {
+  cleanupDashboardFixtures,
+  seedDashboardFixtures,
+  TEST_S11_PREFIX,
+} from "../tests/helpers/dashboard-fixtures.mjs";
+import {
   cleanupRequestLogFixtures,
   seedRequestLogFixtures,
   TEST_S10_PREFIX,
@@ -24,6 +29,7 @@ const REQUIRED_E2E_ENV = [
 ];
 
 const E2E_LOG_FIXTURE_PREFIX = `${TEST_S10_PREFIX}e2e_smoke`;
+const E2E_DASHBOARD_FIXTURE_PREFIX = `${TEST_S11_PREFIX}e2e_dashboard`;
 
 type SqlClient = {
   query: (
@@ -200,11 +206,49 @@ export default async function globalSetup(
         count: 12,
       });
 
+      // Dashboard fixtures: a row 12 days old makes 7d and 30d spends differ,
+      // and a 45-day row keeps the 90d range distinct too.
+      await cleanupDashboardFixtures(sql, E2E_DASHBOARD_FIXTURE_PREFIX);
+      const dashboardBase = Date.now();
+      await seedDashboardFixtures(sql, {
+        orgId,
+        fixtureRunId: "e2e",
+        label: "dashboard",
+        rows: [
+          {
+            createdAt: new Date(dashboardBase - 10 * 60 * 1000),
+            costInr: "1000.000000",
+            status: 200,
+          },
+          {
+            createdAt: new Date(dashboardBase - 26 * 60 * 60 * 1000),
+            costInr: "250.500000",
+            status: 201,
+          },
+          {
+            createdAt: new Date(dashboardBase - 3 * 24 * 60 * 60 * 1000),
+            costInr: "0.000000",
+            status: 500,
+          },
+          {
+            createdAt: new Date(dashboardBase - 12 * 24 * 60 * 60 * 1000),
+            costInr: "500.000000",
+            status: 200,
+          },
+          {
+            createdAt: new Date(dashboardBase - 45 * 24 * 60 * 60 * 1000),
+            costInr: "50.000000",
+            status: 200,
+          },
+        ],
+      });
+
       await mkdir(path.dirname(E2E_AUTH_STATE_PATH), { recursive: true });
       await context.storageState({ path: E2E_AUTH_STATE_PATH });
 
       return async () => {
         await cleanupRequestLogFixtures(sql, E2E_LOG_FIXTURE_PREFIX);
+        await cleanupDashboardFixtures(sql, E2E_DASHBOARD_FIXTURE_PREFIX);
       };
     } finally {
       await context.close();

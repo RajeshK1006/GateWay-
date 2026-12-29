@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** DB-01 (dashboard: KPIs, spend over time, spend by team, top users, cost by model) · GW-03 (per-key rate limit, 429) · GW-04 (team monthly budget, 402) · RB-01 (team_lead sees only their team) · GW-07 (streaming, weekend)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev` (squash). At the end of the week: promote `dev → main → qa → uat → prod` with merge commits. Only `dev` is deployed (https://tollgate-chi-ecru.vercel.app).
-> **Status:** planned. Update this file's checklist as slices merge.
+> **Status:** S11 implemented (branch `feature/db-01-dashboard-kpis`, PR pending into `dev`); S12 next. Update this file's checklist as slices merge.
 
 ---
 
@@ -209,7 +209,7 @@ flowchart LR
 
 ## 6. Slices
 
-### S11 — Dashboard: KPI cards + spend over time · `feature/db-01-dashboard-kpis`
+### S11 — Dashboard: KPI cards + spend over time · `feature/db-01-dashboard-kpis` — implemented 2026-12-29
 
 - **Delivers:** protected `/dashboard` (proxy + server auth check, `connection()` + Suspense like the other pages); nav "Dashboard"; a date-range control (7 / 30 / 90 days, default 30, URL param).
 - **KPI cards** (for the selected range unless noted): **spend (INR)**, **requests**, **avg cost per request**, **error rate** (non-2xx share), **month-to-date budget used** (org total vs sum of team budgets, IST month).
@@ -317,7 +317,7 @@ All existing suites stay green; counts reported against baselines every slice.
 
 ## 11. Week 3 definition of done
 
-- [ ] S11: `/dashboard` with KPI cards and a 30-day spend chart, org-scoped
+- [x] S11: `/dashboard` with KPI cards and a 30-day spend chart, org-scoped
 - [ ] S12: spend by team vs budget, top users, cost by model
 - [ ] S13: per-key rate limit → 429; key cache with instant revoke; fail open on Redis outage
 - [ ] S14: team monthly budget → 402; Redis counter rebuilt from Postgres; fail open on Redis outage

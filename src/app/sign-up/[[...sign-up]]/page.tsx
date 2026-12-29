@@ -30,8 +30,8 @@ export default function SignUpPage() {
             path={SIGN_UP_PATH}
             routing="path"
             signInUrl={SIGN_IN_PATH}
-            fallbackRedirectUrl="/logs"
-            signInFallbackRedirectUrl="/logs"
+            fallbackRedirectUrl="/dashboard"
+            signInFallbackRedirectUrl="/dashboard"
           />
         </Suspense>
       </div>
