@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  CATALOGUE_MODELS,
   DEFAULT_DAYS,
-  DEMO_ORG_NAME,
-  DEMO_SEED,
-  DEMO_USER_TAGS,
+  DEMO_ORGS,
   FEATURE_TAG_PREFIX,
   REVOKED_KEY_DAYS_AGO,
   REVOKED_KEY_NAME,
-  TEAM_DEFINITIONS,
+  TOKEN_RANGES,
   generateDemoSeedTraffic,
   microsToDecimal6,
 } from "../../scripts/lib/seed-demo-generator.mjs";
@@ -21,30 +20,64 @@ const MODELS = [
   {
     provider: "groq",
     modelName: "openai/gpt-oss-20b",
-    inputUsdPerM: "0.075000",
-    outputUsdPerM: "0.300000",
+    inputUsdPerM: "0.170000",
+    outputUsdPerM: "0.360000",
   },
   {
     provider: "groq",
     modelName: "openai/gpt-oss-120b",
-    inputUsdPerM: "0.150000",
-    outputUsdPerM: "0.600000",
+    inputUsdPerM: "0.330000",
+    outputUsdPerM: "0.710000",
+  },
+  {
+    provider: "groq",
+    modelName: "qwen/qwen3.8-27b",
+    inputUsdPerM: "0.800000",
+    outputUsdPerM: "4.000000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-3-flash-preview",
+    inputUsdPerM: "0.500000",
+    outputUsdPerM: "3.000000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-3.1-flash-lite",
+    inputUsdPerM: "0.250000",
+    outputUsdPerM: "1.500000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-3.5-flash-lite",
+    inputUsdPerM: "0.300000",
+    outputUsdPerM: "2.500000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-3.6-flash",
+    inputUsdPerM: "0.750000",
+    outputUsdPerM: "3.750000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-4-hydrogen",
+    inputUsdPerM: "1.500000",
+    outputUsdPerM: "7.500000",
+  },
+  {
+    provider: "gemini",
+    modelName: "gemini-helium",
+    inputUsdPerM: "1.500000",
+    outputUsdPerM: "7.500000",
   },
 ];
-const MODEL_NAMES = MODELS.map((model) => model.modelName);
-const TEAM_MAPPINGS = TEAM_DEFINITIONS.map((team, index) => ({
-  name: team.name,
-  id: `00000000-0000-4000-8000-00000000010${index}`,
-  keyId: `00000000-0000-4000-8000-00000000020${index}`,
-}));
-const REVOKED_KEY = {
-  teamName: "Platform",
-  keyId: "00000000-0000-4000-8000-000000000250",
-};
-const ORG_ID = "00000000-0000-4000-8000-000000000001";
+const MODEL_BY_KEY = new Map(
+  MODELS.map((model) => [`${model.provider}/${model.modelName}`, model]),
+);
+const CATALOGUE_KEYS = new Set(CATALOGUE_MODELS.map((model) => model.key));
 
-// Expected tuned ranges: [promptMin, promptMax, completionMin, completionMax].
-const EXPECTED_TOKEN_RANGES = new Map([
+const ACME_EXPECTED_FEATURE_RANGES = new Map([
   ["seed:rag-search", [18000, 42000, 900, 3600]],
   ["seed:code-review", [9000, 27000, 1200, 4500]],
   ["seed:deploy-summary", [6000, 18000, 600, 2400]],
@@ -59,23 +92,57 @@ const EXPECTED_TOKEN_RANGES = new Map([
   ["seed:faq-lookup", [2400, 7500, 450, 1800]],
 ]);
 
-function generate(overrides = {}) {
-  return generateDemoSeedTraffic({
-    days: DEFAULT_DAYS,
-    now: NOW,
-    seed: DEMO_SEED,
-    models: MODELS,
-    usdToInr: USD_TO_INR,
-    orgId: ORG_ID,
-    teams: TEAM_MAPPINGS,
-    revokedKey: REVOKED_KEY,
-    ...overrides,
-  });
+const EXPECTED_VOLUME_BANDS = new Map([
+  ["acme", [10000, 14000]],
+  ["nimbus", [5200, 6800]],
+  ["kirana", [7000, 9000]],
+  ["orbit", [4300, 5700]],
+]);
+
+function mappingFor(org, orgIndex) {
+  const prefix = (orgIndex + 1) * 1000;
+  return {
+    orgId: `00000000-0000-4000-8000-${String(prefix + 1).padStart(12, "0")}`,
+    teams: org.teams.map((team, teamIndex) => ({
+      name: team.name,
+      id: `00000000-0000-4000-8000-${String(prefix + 100 + teamIndex).padStart(12, "0")}`,
+      keyId: `00000000-0000-4000-8000-${String(prefix + 200 + teamIndex).padStart(12, "0")}`,
+    })),
+    revokedKey: {
+      teamName: org.revokedKeyTeam,
+      keyId: `00000000-0000-4000-8000-${String(prefix + 250).padStart(12, "0")}`,
+    },
+  };
 }
 
-const generated = generate();
-const pricingByModel = new Map(
-  MODELS.map((model) => [model.modelName, model]),
+function generateOrg(orgIndexOrKey, overrides = {}) {
+  const orgIndex =
+    typeof orgIndexOrKey === "number"
+      ? orgIndexOrKey
+      : DEMO_ORGS.findIndex((candidate) => candidate.key === orgIndexOrKey);
+  const org = DEMO_ORGS[orgIndex];
+  assert.ok(org, `unknown org ${orgIndexOrKey}`);
+  const mapping = mappingFor(org, orgIndex);
+  return {
+    org,
+    mapping,
+    result: generateDemoSeedTraffic({
+      org,
+      days: DEFAULT_DAYS,
+      now: NOW,
+      models: MODELS,
+      usdToInr: USD_TO_INR,
+      orgId: mapping.orgId,
+      teams: mapping.teams,
+      revokedKey: mapping.revokedKey,
+      ...overrides,
+    }),
+  };
+}
+
+const GENERATED = DEMO_ORGS.map((_, index) => generateOrg(index));
+const GENERATED_BY_KEY = new Map(
+  GENERATED.map((entry) => [entry.org.key, entry]),
 );
 
 function istShift(date) {
@@ -90,436 +157,721 @@ function costToMicros(costInr) {
   );
 }
 
-describe("SD-01 demo seed generator", () => {
-  it("is deterministic for the same seed, now, models, rate and team ids", () => {
-    const second = generate();
-
-    assert.deepEqual(second.rows, generated.rows);
-    assert.deepEqual(second.teams, generated.teams);
-    assert.deepEqual(second.revokedKey, generated.revokedKey);
-    assert.equal(second.totalSpendMonthInr, generated.totalSpendMonthInr);
-    assert.equal(second.rowCount, generated.rowCount);
-    assert.ok(second.rowCount > 0);
-  });
-
-  it("produces roughly 30 days of rows (10,000-14,000) ending at now, sorted oldest first", () => {
-    assert.equal(DEMO_ORG_NAME, "Acme Corp (demo)");
-    assert.equal(generated.days, 30);
-    assert.ok(
-      generated.rowCount >= 10000 && generated.rowCount <= 14000,
-      `rowCount was ${generated.rowCount}`,
-    );
-    assert.equal(generated.rows.length, generated.rowCount);
-
-    const earliestAllowed = NOW.getTime() - 30 * DAY_MS;
-    for (let index = 0; index < generated.rows.length; index += 1) {
-      const time = generated.rows[index].createdAt.getTime();
-      assert.ok(time >= earliestAllowed, "row is older than 30 days");
-      assert.ok(time <= NOW.getTime(), "row is after now");
-      if (index > 0) {
-        assert.ok(time >= generated.rows[index - 1].createdAt.getTime());
-      }
-    }
-  });
-
-  it("stores model names exactly without a provider prefix and provider=groq separately", () => {
-    let model120b = 0;
-
-    for (const row of generated.rows) {
-      assert.ok(
-        MODEL_NAMES.includes(row.model),
-        `unexpected model value "${row.model}"`,
-      );
-      assert.equal(row.model.startsWith("groq/"), false);
-      assert.equal(row.model, row.model.replace(/^groq\//, ""));
-      assert.equal(row.provider, "groq");
-      if (row.model === "openai/gpt-oss-120b") {
-        model120b += 1;
-      }
-    }
-
-    const share120b = model120b / generated.rowCount;
-    assert.ok(
-      share120b >= 0.27 && share120b <= 0.33,
-      `120b share was ${(share120b * 100).toFixed(2)}%`,
-    );
-  });
-
-  it("marks every row with a seed: feature tag, active-key ownership (except 401s), user tag and a model", () => {
-    const ownerByTeam = new Map(
-      generated.teams.map((team) => [
-        team.name,
-        { id: team.id, keyId: team.keyId },
+function featureDefinitions(org) {
+  return new Map(
+    org.teams.flatMap((team) =>
+      team.features.map((feature) => [
+        `${FEATURE_TAG_PREFIX}${feature.name}`,
+        { teamName: team.name, ...feature },
       ]),
+    ),
+  );
+}
+
+describe("SD-01 multi-org demo seed generator", () => {
+  it("defines four demo orgs with exact names, 3-4 teams, 2-3 features each and 8-15 user tags on their own domain", () => {
+    assert.deepEqual(
+      DEMO_ORGS.map((org) => org.name),
+      [
+        "Acme Corp (demo)",
+        "Nimbus Health (demo)",
+        "Kirana Retail (demo)",
+        "Orbit Fintech (demo)",
+      ],
     );
-    const activeKeyIds = new Set(
-      generated.teams.map((team) => team.keyId),
+    assert.deepEqual(
+      DEMO_ORGS.map((org) => org.teams.length),
+      [4, 3, 3, 4],
     );
-    const declaredFeatures = new Set(
-      TEAM_DEFINITIONS.flatMap((team) =>
-        team.features.map((feature) => `${FEATURE_TAG_PREFIX}${feature.name}`),
+
+    const domains = new Set();
+    for (const org of DEMO_ORGS) {
+      assert.ok(
+        org.userTags.length >= 8 && org.userTags.length <= 15,
+        `${org.name} has ${org.userTags.length} user tags`,
+      );
+      for (const tag of org.userTags) {
+        assert.match(tag, new RegExp(`^[a-z]+@${org.userDomain.replace(".", "\\.")}$`));
+      }
+      domains.add(org.userDomain);
+      for (const team of org.teams) {
+        assert.ok(
+          team.features.length >= 2 && team.features.length <= 3,
+          `${org.name}/${team.name} has ${team.features.length} features`,
+        );
+      }
+    }
+    assert.equal(domains.size, 4);
+  });
+
+  it("is deterministic per org for the same seed, now, models, rate and ids", () => {
+    for (let index = 0; index < DEMO_ORGS.length; index += 1) {
+      const second = generateOrg(index);
+      const first = GENERATED[index];
+      assert.deepEqual(second.result.rows, first.result.rows);
+      assert.deepEqual(second.result.teams, first.result.teams);
+      assert.deepEqual(second.result.revokedKey, first.result.revokedKey);
+      assert.equal(
+        second.result.totalSpendMonthInr,
+        first.result.totalSpendMonthInr,
+      );
+      assert.equal(second.result.rowCount, first.result.rowCount);
+      assert.ok(second.result.rowCount > 0);
+    }
+  });
+
+  it("produces the target volumes (Acme ~12.5k, Nimbus ~6k, Kirana ~8k, Orbit ~5k) over 30 days ending at now", () => {
+    for (const { org, result } of GENERATED) {
+      const [min, max] = EXPECTED_VOLUME_BANDS.get(org.key);
+      assert.equal(result.orgName, org.name);
+      assert.equal(result.days, 30);
+      assert.ok(
+        result.rowCount >= min && result.rowCount <= max,
+        `${org.name} rowCount ${result.rowCount} outside ${min}-${max}`,
+      );
+      assert.equal(result.rows.length, result.rowCount);
+
+      const earliestAllowed = NOW.getTime() - 30 * DAY_MS;
+      for (let index = 0; index < result.rows.length; index += 1) {
+        const time = result.rows[index].createdAt.getTime();
+        assert.ok(time >= earliestAllowed, "row is older than 30 days");
+        assert.ok(time <= NOW.getTime(), "row is after now");
+        if (index > 0) {
+          assert.ok(time >= result.rows[index - 1].createdAt.getTime());
+        }
+      }
+    }
+  });
+
+  it("uses at least 5 models and both providers per org, and all 9 catalogue models across the four orgs", () => {
+    const overall = new Map();
+
+    for (const { org, result } of GENERATED) {
+      const modelKeys = new Set();
+      const providers = new Set();
+      for (const row of result.rows) {
+        const key = `${row.provider}/${row.model}`;
+        assert.ok(CATALOGUE_KEYS.has(key), `unexpected model ${key}`);
+        const expectedProvider = key.slice(0, key.indexOf("/"));
+        assert.equal(row.provider, expectedProvider);
+        assert.equal(
+          row.model,
+          MODEL_BY_KEY.get(key).modelName,
+          "model must be stored as the bare name",
+        );
+        assert.equal(row.model.startsWith(`${row.provider}/`), false);
+        modelKeys.add(key);
+        providers.add(row.provider);
+        overall.set(key, (overall.get(key) ?? 0) + 1);
+      }
+
+      assert.ok(
+        modelKeys.size >= 5,
+        `${org.name} uses only ${modelKeys.size} models`,
+      );
+      assert.deepEqual([...providers].sort(), ["gemini", "groq"]);
+    }
+
+    assert.equal(overall.size, 9);
+    assert.deepEqual(
+      [...overall.keys()].sort(),
+      [...CATALOGUE_KEYS].sort(),
+    );
+    for (const count of overall.values()) {
+      assert.ok(count > 0);
+    }
+  });
+
+  it("weights each org profile realistically (Acme mixed, Nimbus Gemini-heavy, Kirana cheapest models, Orbit premium-heavy)", () => {
+    const rowsOf = (key) => GENERATED_BY_KEY.get(key).result.rows;
+    const countModel = (rows, key) =>
+      rows.filter((row) => row.modelKey === key).length;
+
+    // Acme: mixed - Groq for chat + Gemini Flash for RAG/search.
+    const acmeRows = rowsOf("acme");
+    const acmeGemini = acmeRows.filter((row) => row.provider === "gemini");
+    assert.ok(acmeGemini.length > 0);
+    for (const row of acmeGemini) {
+      assert.ok(
+        ["gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.1-flash-lite"].includes(
+          row.model,
+        ),
+      );
+    }
+    const acmeRag = acmeRows.filter(
+      (row) => row.featureTag === "seed:rag-search",
+    );
+    assert.ok(
+      acmeRag.every((row) =>
+        ["gemini-3-flash-preview", "gemini-3.6-flash"].includes(row.model),
       ),
     );
-    const seenFeatures = new Set();
-    const seenUsers = new Set();
-
-    assert.ok(DEMO_USER_TAGS.length >= 12 && DEMO_USER_TAGS.length <= 20);
     assert.ok(
-      DEMO_USER_TAGS.every((tag) => /^[a-z]+@acme\.example$/.test(tag)),
+      acmeRag.filter((row) => row.model === "gemini-3-flash-preview").length >
+        acmeRag.filter((row) => row.model === "gemini-3.6-flash").length,
     );
-    for (const team of TEAM_DEFINITIONS) {
+
+    // Nimbus: Gemini-heavy, long-context summaries use Gemini Flash models.
+    const nimbus = GENERATED_BY_KEY.get("nimbus").result;
+    const nimbusGeminiShare =
+      nimbus.rows.filter((row) => row.provider === "gemini").length /
+      nimbus.rowCount;
+    assert.ok(nimbusGeminiShare > 0.8, `Nimbus Gemini share ${nimbusGeminiShare}`);
+    for (const modelName of [
+      "gemini-3-flash-preview",
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash",
+    ]) {
       assert.ok(
-        team.features.length >= 2 && team.features.length <= 3,
-        `${team.name} must have 2-3 features`,
+        countModel(nimbus.rows, `gemini/${modelName}`) > 0,
+        `Nimbus missing ${modelName}`,
       );
     }
 
-    for (const row of generated.rows) {
-      assert.equal(row.orgId, ORG_ID);
-      const owner = ownerByTeam.get(row.teamName);
-      assert.ok(owner, `unknown team ${row.teamName}`);
-      assert.equal(row.teamId, owner.id);
-      if (row.status === 401) {
-        assert.equal(row.keyId, REVOKED_KEY.keyId);
-      } else {
-        assert.equal(row.keyId, owner.keyId);
-        assert.equal(activeKeyIds.has(row.keyId), true);
+    // Kirana: high volume on the cheapest models.
+    const kirana = GENERATED_BY_KEY.get("kirana").result;
+    const cheapestKeys = [
+      "groq/openai/gpt-oss-20b",
+      "gemini/gemini-3.1-flash-lite",
+      "gemini/gemini-3.5-flash-lite",
+    ];
+    const cheapestShare =
+      kirana.rows.filter((row) => cheapestKeys.includes(row.modelKey))
+        .length / kirana.rowCount;
+    assert.ok(
+      cheapestShare > 0.75,
+      `Kirana cheapest-model share was ${(cheapestShare * 100).toFixed(2)}%`,
+    );
+    for (const key of cheapestKeys) {
+      assert.ok(countModel(kirana.rows, key) > 0, `Kirana missing ${key}`);
+    }
+
+    // Orbit: hydrogen/helium for risk/compliance, qwen for engineering, cheap for support.
+    const orbit = GENERATED_BY_KEY.get("orbit").result;
+    for (const feature of [
+      "seed:fraud-scoring",
+      "seed:risk-summary",
+      "seed:aml-review",
+      "seed:regulatory-summary",
+    ]) {
+      const featureRows = orbit.rows.filter(
+        (row) => row.featureTag === feature,
+      );
+      assert.ok(featureRows.length > 0);
+      for (const row of featureRows) {
+        assert.ok(
+          ["gemini-4-hydrogen", "gemini-helium"].includes(row.model),
+          `${feature} used ${row.model}`,
+        );
       }
-      assert.ok(row.featureTag.startsWith(FEATURE_TAG_PREFIX));
-      assert.ok(
-        declaredFeatures.has(row.featureTag),
-        `unexpected feature tag ${row.featureTag}`,
+    }
+    for (const feature of ["seed:code-review", "seed:incident-summary"]) {
+      const featureRows = orbit.rows.filter(
+        (row) => row.featureTag === feature,
       );
-      assert.ok(DEMO_USER_TAGS.includes(row.userTag));
-      assert.ok(MODEL_NAMES.includes(row.model));
-      assert.equal(row.provider, "groq");
-      seenFeatures.add(row.featureTag);
-      seenUsers.add(row.userTag);
+      assert.ok(featureRows.length > 0);
+      for (const row of featureRows) {
+        assert.ok(
+          ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"].includes(row.model),
+          `${feature} used ${row.model}`,
+        );
+      }
+    }
+    const orbitSupportModels = new Set(
+      orbit.rows
+        .filter((row) => row.teamName === "Support")
+        .map((row) => row.modelKey),
+    );
+    for (const premium of [
+      "gemini/gemini-4-hydrogen",
+      "gemini/gemini-helium",
+      "groq/qwen/qwen3.8-27b",
+    ]) {
+      assert.equal(orbitSupportModels.has(premium), false);
     }
 
-    assert.equal(seenFeatures.size, declaredFeatures.size);
-    assert.ok(seenUsers.size >= 12 && seenUsers.size <= 20);
-  });
-
-  it("uses the tuned token ranges for every successful row", () => {
-    const seenFeatureTags = new Set();
-
-    for (const row of generated.rows) {
-      if (row.status !== 200) {
-        assert.equal(row.promptTokens, 0);
-        assert.equal(row.completionTokens, 0);
-        assert.equal(row.costInr, "0.000000");
+    // Premium models (hydrogen, helium, qwen) appear only in Orbit.
+    for (const { org, result } of GENERATED) {
+      if (org.key === "orbit") {
         continue;
       }
+      for (const row of result.rows) {
+        assert.equal(
+          ["gemini-4-hydrogen", "gemini-helium", "qwen/qwen3.8-27b"].includes(
+            row.model,
+          ),
+          false,
+          `${org.name} unexpectedly used premium model ${row.model}`,
+        );
+      }
+    }
+  });
 
-      const range = EXPECTED_TOKEN_RANGES.get(row.featureTag);
-      assert.ok(range, `missing expected range for ${row.featureTag}`);
-      const [promptMin, promptMax, completionMin, completionMax] = range;
-      assert.ok(
-        row.promptTokens >= promptMin && row.promptTokens <= promptMax,
-        `${row.featureTag} prompt ${row.promptTokens} outside ${promptMin}-${promptMax}`,
+  it("stores provider and model separately and makes Gemini completion tokens include thinking tokens", () => {
+    for (const { org, result } of GENERATED) {
+      let geminiRows = 0;
+      let groqRows = 0;
+
+      for (const row of result.rows) {
+        assert.equal(row.model.startsWith("gemini/"), false);
+        assert.equal(row.model.startsWith("groq/"), false);
+
+        if (row.status !== 200) {
+          assert.equal(row.visibleCompletionTokens, 0);
+          assert.equal(row.thinkingTokens, 0);
+          assert.equal(row.completionTokens, 0);
+          continue;
+        }
+
+        assert.ok(row.visibleCompletionTokens > 0);
+        if (row.provider === "gemini") {
+          geminiRows += 1;
+          assert.ok(
+            row.thinkingTokens > 0,
+            `${org.name} Gemini row missing thinking tokens`,
+          );
+          assert.equal(
+            row.completionTokens,
+            row.visibleCompletionTokens + row.thinkingTokens,
+          );
+          assert.ok(row.completionTokens > row.visibleCompletionTokens);
+        } else {
+          groqRows += 1;
+          assert.equal(row.provider, "groq");
+          assert.equal(row.thinkingTokens, 0);
+          assert.equal(row.completionTokens, row.visibleCompletionTokens);
+        }
+      }
+
+      assert.ok(geminiRows > 0 && groqRows > 0);
+    }
+  });
+
+  it("marks every row with a seed: feature tag, team ownership, active-key ownership (except 401s) and org user tags", () => {
+    for (const { org, result } of GENERATED) {
+      const ownerByTeam = new Map(
+        result.teams.map((team) => [
+          team.name,
+          { id: team.id, keyId: team.keyId },
+        ]),
       );
-      assert.ok(
-        row.completionTokens >= completionMin &&
-          row.completionTokens <= completionMax,
-        `${row.featureTag} completion ${row.completionTokens} outside ${completionMin}-${completionMax}`,
-      );
-      assert.notEqual(row.costInr, "0.000000");
-      seenFeatureTags.add(row.featureTag);
+      const activeKeyIds = new Set(result.teams.map((team) => team.keyId));
+      const declaredFeatures = featureDefinitions(org);
+      const seenFeatures = new Set();
+      const seenUsers = new Set();
+
+      for (const row of result.rows) {
+        assert.equal(row.orgId, result.orgId);
+        const owner = ownerByTeam.get(row.teamName);
+        assert.ok(owner, `unknown team ${row.teamName}`);
+        assert.equal(row.teamId, owner.id);
+        if (row.status === 401) {
+          assert.equal(row.keyId, result.revokedKey.keyId);
+        } else {
+          assert.equal(row.keyId, owner.keyId);
+          assert.equal(activeKeyIds.has(row.keyId), true);
+        }
+        assert.ok(row.featureTag.startsWith(FEATURE_TAG_PREFIX));
+        assert.ok(
+          declaredFeatures.has(row.featureTag),
+          `unexpected feature tag ${row.featureTag}`,
+        );
+        assert.ok(org.userTags.includes(row.userTag));
+        assert.ok(row.userTag.endsWith(`@${org.userDomain}`));
+        seenFeatures.add(row.featureTag);
+        seenUsers.add(row.userTag);
+      }
+
+      assert.equal(seenFeatures.size, declaredFeatures.size);
+      assert.equal(seenUsers.size, org.userTags.length);
+    }
+  });
+
+  it("uses the token ranges for every org and successful row, with 0 tokens and 0 cost on non-200s", () => {
+    for (const { org, result } of GENERATED) {
+      const features = featureDefinitions(org);
+      const seenFeatureTags = new Set();
+
+      for (const row of result.rows) {
+        if (row.status !== 200) {
+          assert.equal(row.promptTokens, 0);
+          assert.equal(row.completionTokens, 0);
+          assert.equal(row.costInr, "0.000000");
+          continue;
+        }
+
+        const definition = features.get(row.featureTag);
+        assert.ok(definition, `missing feature definition for ${row.featureTag}`);
+        const range = TOKEN_RANGES[definition.tokenRange];
+        assert.ok(range);
+        const [promptMin, promptMax] = range.prompt;
+        const [completionMin, completionMax] = range.completion;
+        assert.ok(
+          row.promptTokens >= promptMin && row.promptTokens <= promptMax,
+          `${row.featureTag} prompt ${row.promptTokens} outside ${promptMin}-${promptMax}`,
+        );
+        assert.ok(
+          row.visibleCompletionTokens >= completionMin &&
+            row.visibleCompletionTokens <= completionMax,
+          `${row.featureTag} visible completion ${row.visibleCompletionTokens} outside ${completionMin}-${completionMax}`,
+        );
+        assert.notEqual(row.costInr, "0.000000");
+        seenFeatureTags.add(row.featureTag);
+
+        if (org.key === "acme") {
+          const explicit = ACME_EXPECTED_FEATURE_RANGES.get(row.featureTag);
+          assert.ok(explicit, `missing Acme range for ${row.featureTag}`);
+        }
+      }
+
+      assert.equal(seenFeatureTags.size, features.size);
     }
 
-    assert.equal(seenFeatureTags.size, EXPECTED_TOKEN_RANGES.size);
+    // Explicit Acme ranges stay the tuned ones from the single-org seed.
+    for (const [tag, [promptMin, promptMax, completionMin, completionMax]] of ACME_EXPECTED_FEATURE_RANGES) {
+      const rows = GENERATED_BY_KEY.get("acme").result.rows.filter(
+        (row) => row.featureTag === tag && row.status === 200,
+      );
+      assert.ok(rows.length > 0, `${tag} has no successful rows`);
+      for (const row of rows) {
+        assert.ok(row.promptTokens >= promptMin && row.promptTokens <= promptMax);
+        assert.ok(
+          row.visibleCompletionTokens >= completionMin &&
+            row.visibleCompletionTokens <= completionMax,
+        );
+      }
+    }
   });
 
   it("gives non-200 rows 0 tokens and 0 cost, and keeps ownership on every row", () => {
-    let successRows = 0;
-    let rejectedRows = 0;
+    for (const { result } of GENERATED) {
+      let successRows = 0;
+      let rejectedRows = 0;
 
-    for (const row of generated.rows) {
-      assert.ok(row.orgId && row.teamId && row.keyId);
-
-      if (row.status === 200) {
-        successRows += 1;
-        assert.ok(row.promptTokens > 0);
-        assert.ok(row.completionTokens > 0);
-        assert.notEqual(row.costInr, "0.000000");
-      } else {
-        rejectedRows += 1;
-        assert.ok([400, 401, 502, 503].includes(row.status));
-        assert.equal(row.promptTokens, 0);
-        assert.equal(row.completionTokens, 0);
-        assert.equal(row.costInr, "0.000000");
+      for (const row of result.rows) {
+        assert.ok(row.orgId && row.teamId && row.keyId);
+        if (row.status === 200) {
+          successRows += 1;
+          assert.ok(row.promptTokens > 0);
+          assert.ok(row.completionTokens > 0);
+          assert.notEqual(row.costInr, "0.000000");
+        } else {
+          rejectedRows += 1;
+          assert.ok([400, 401, 502, 503].includes(row.status));
+          assert.equal(row.promptTokens, 0);
+          assert.equal(row.completionTokens, 0);
+          assert.equal(row.costInr, "0.000000");
+        }
       }
-    }
 
-    assert.ok(successRows > 0);
-    assert.ok(rejectedRows > 0);
+      assert.ok(successRows > 0);
+      assert.ok(rejectedRows > 0);
+    }
   });
 
-  it("attributes every 401 row to the revoked Old CI key on Platform, dated after revoked_at", () => {
-    const platform = generated.teams.find((team) => team.name === "Platform");
-    const activeKeyIds = new Set(
-      generated.teams.map((team) => team.keyId),
-    );
-    const revokedAtMs = NOW.getTime() - REVOKED_KEY_DAYS_AGO * DAY_MS;
-    const revokedRows = generated.rows.filter((row) => row.status === 401);
-
-    assert.equal(REVOKED_KEY_NAME, "seed: Old CI key");
-    assert.equal(generated.revokedKey.name, "seed: Old CI key");
-    assert.equal(generated.revokedKey.teamName, "Platform");
-    assert.equal(generated.revokedKey.teamId, platform.id);
-    assert.equal(generated.revokedKey.keyId, REVOKED_KEY.keyId);
-    assert.equal(generated.revokedKey.revokedAt.getTime(), revokedAtMs);
-    assert.ok(revokedRows.length > 0);
-    assert.equal(generated.revokedKey.row401Count, revokedRows.length);
-
-    for (const row of revokedRows) {
-      assert.equal(row.keyId, REVOKED_KEY.keyId);
-      assert.equal(row.teamId, platform.id);
-      assert.equal(row.teamName, "Platform");
-      assert.ok(
-        row.createdAt.getTime() > revokedAtMs,
-        "401 row was dated before or at revoked_at",
+  it("attributes every 401 row per org to that org's revoked Old CI key, dated after revoked_at", () => {
+    for (const { org, result, mapping } of GENERATED) {
+      const revokedTeam = result.teams.find(
+        (team) => team.name === org.revokedKeyTeam,
       );
-      assert.equal(activeKeyIds.has(row.keyId), false);
-    }
+      assert.ok(revokedTeam, `${org.name} missing revoked team`);
+      const activeKeyIds = new Set(result.teams.map((team) => team.keyId));
+      const revokedAtMs = NOW.getTime() - REVOKED_KEY_DAYS_AGO * DAY_MS;
+      const revokedRows = result.rows.filter((row) => row.status === 401);
 
-    for (const row of generated.rows) {
-      if (row.status !== 401) {
-        assert.notEqual(row.keyId, REVOKED_KEY.keyId);
-        assert.equal(activeKeyIds.has(row.keyId), true);
+      assert.equal(REVOKED_KEY_NAME, "seed: Old CI key");
+      assert.equal(result.revokedKey.name, "seed: Old CI key");
+      assert.equal(result.revokedKey.teamName, org.revokedKeyTeam);
+      assert.equal(result.revokedKey.teamId, revokedTeam.id);
+      assert.equal(result.revokedKey.keyId, mapping.revokedKey.keyId);
+      assert.equal(result.revokedKey.revokedAt.getTime(), revokedAtMs);
+      assert.ok(revokedRows.length > 0, `${org.name} has no 401 rows`);
+      assert.equal(result.revokedKey.row401Count, revokedRows.length);
+      assert.equal(activeKeyIds.has(result.revokedKey.keyId), false);
+
+      for (const row of revokedRows) {
+        assert.equal(row.keyId, result.revokedKey.keyId);
+        assert.equal(row.teamId, revokedTeam.id);
+        assert.equal(row.teamName, org.revokedKeyTeam);
+        assert.ok(
+          row.createdAt.getTime() > revokedAtMs,
+          `${org.name} 401 row was dated before or at revoked_at`,
+        );
+      }
+
+      for (const row of result.rows) {
+        if (row.status !== 401) {
+          assert.notEqual(row.keyId, result.revokedKey.keyId);
+          assert.equal(activeKeyIds.has(row.keyId), true);
+        }
       }
     }
   });
 
   it("keeps 401 rows after revoked_at and inside the generated window for short --days runs", () => {
-    const short = generate({ days: 2 });
-    const revokedAtMs = NOW.getTime() - REVOKED_KEY_DAYS_AGO * DAY_MS;
-    const windowStart = NOW.getTime() - 2 * DAY_MS;
-    const rows401 = short.rows.filter((row) => row.status === 401);
+    for (let index = 0; index < DEMO_ORGS.length; index += 1) {
+      const { org, result } = generateOrg(index, { days: 2 });
+      const revokedAtMs = NOW.getTime() - REVOKED_KEY_DAYS_AGO * DAY_MS;
+      const windowStart = NOW.getTime() - 2 * DAY_MS;
+      const rows401 = result.rows.filter((row) => row.status === 401);
 
-    assert.ok(rows401.length > 0);
-    for (const row of rows401) {
-      assert.ok(row.createdAt.getTime() > revokedAtMs);
-      assert.ok(row.createdAt.getTime() >= windowStart);
-      assert.ok(row.createdAt.getTime() <= NOW.getTime());
-      assert.equal(row.keyId, REVOKED_KEY.keyId);
-    }
-  });
-
-  it("has more weekday rows than weekend rows in IST", () => {
-    const totalsByIstDay = new Map();
-
-    for (const row of generated.rows) {
-      const shifted = istShift(row.createdAt);
-      const dayKey = shifted.toISOString().slice(0, 10);
-      const entry = totalsByIstDay.get(dayKey) ?? {
-        count: 0,
-        weekend: false,
-      };
-      const weekday = shifted.getUTCDay();
-      entry.count += 1;
-      entry.weekend = weekday === 0 || weekday === 6;
-      totalsByIstDay.set(dayKey, entry);
-    }
-
-    let weekdayRows = 0;
-    let weekendRows = 0;
-    let weekdayDays = 0;
-    let weekendDays = 0;
-
-    for (const entry of totalsByIstDay.values()) {
-      if (entry.weekend) {
-        weekendRows += entry.count;
-        weekendDays += 1;
-      } else {
-        weekdayRows += entry.count;
-        weekdayDays += 1;
+      assert.ok(rows401.length > 0, `${org.name} has no 401 rows in 2 days`);
+      for (const row of rows401) {
+        assert.ok(row.createdAt.getTime() > revokedAtMs);
+        assert.ok(row.createdAt.getTime() >= windowStart);
+        assert.ok(row.createdAt.getTime() <= NOW.getTime());
+        assert.equal(row.keyId, result.revokedKey.keyId);
       }
     }
-
-    assert.ok(weekdayDays > 0 && weekendDays > 0);
-    assert.ok(weekdayRows > weekendRows);
-    assert.ok(weekdayRows / weekdayDays > weekendRows / weekendDays);
   });
 
-  it("keeps the status mix roughly 95% 200 with a mix of 400/401/502/503", () => {
-    const counts = new Map();
-    for (const row of generated.rows) {
-      counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
-    }
+  it("has more weekday rows than weekend rows and IST business-hour peaks for every org", () => {
+    for (const { org, result } of GENERATED) {
+      const totalsByIstDay = new Map();
+      let businessHours = 0;
+      let otherHours = 0;
 
-    const ratio200 = (counts.get(200) ?? 0) / generated.rowCount;
-    assert.ok(ratio200 > 0.93 && ratio200 < 0.97, `200 ratio was ${ratio200}`);
-    for (const status of [400, 401, 502, 503]) {
-      assert.ok((counts.get(status) ?? 0) > 0, `missing status ${status}`);
-    }
-    const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
-    assert.equal(total, generated.rowCount);
-  });
+      for (const row of result.rows) {
+        const shifted = istShift(row.createdAt);
+        const dayKey = shifted.toISOString().slice(0, 10);
+        const entry = totalsByIstDay.get(dayKey) ?? {
+          count: 0,
+          weekend: false,
+        };
+        const weekday = shifted.getUTCDay();
+        entry.count += 1;
+        entry.weekend = weekday === 0 || weekday === 6;
+        totalsByIstDay.set(dayKey, entry);
 
-  it("reuses the existing cost function with real model prices and USD_TO_INR", () => {
-    for (const row of generated.rows) {
-      if (row.status !== 200) {
-        assert.equal(row.costInr, "0.000000");
-        continue;
+        const hour = shifted.getUTCHours();
+        if (hour >= 9 && hour <= 18) {
+          businessHours += 1;
+        } else {
+          otherHours += 1;
+        }
       }
 
-      const model = pricingByModel.get(row.model);
-      assert.ok(model, `missing pricing for ${row.model}`);
-      const result = calculateCostInr(
-        {
-          inputUsdPerM: model.inputUsdPerM,
-          outputUsdPerM: model.outputUsdPerM,
-        },
-        {
-          promptTokens: row.promptTokens,
-          completionTokens: row.completionTokens,
-        },
-        USD_TO_INR,
+      let weekdayRows = 0;
+      let weekendRows = 0;
+      let weekdayDays = 0;
+      let weekendDays = 0;
+      for (const entry of totalsByIstDay.values()) {
+        if (entry.weekend) {
+          weekendRows += entry.count;
+          weekendDays += 1;
+        } else {
+          weekdayRows += entry.count;
+          weekdayDays += 1;
+        }
+      }
+
+      assert.ok(
+        weekdayDays > 0 && weekendDays > 0,
+        `${org.name} missing weekday/weekend days`,
       );
-
-      assert.equal(result.reason, undefined);
-      assert.equal(row.costInr, result.costInr);
-      assert.match(row.costInr, /^\d+\.\d{6}$/);
+      assert.ok(weekdayRows > weekendRows, `${org.name} weekend too busy`);
+      assert.ok(
+        weekdayRows / weekdayDays > weekendRows / weekendDays,
+        `${org.name} weekday average not above weekend average`,
+      );
+      assert.ok(
+        businessHours > otherHours,
+        `${org.name} 9-18 IST rows (${businessHours}) <= other rows (${otherHours})`,
+      );
     }
   });
 
-  it("uses realistic positive latencies with higher latency for the 120b model", () => {
-    const latenciesByModel = new Map();
-
-    for (const row of generated.rows) {
-      assert.ok(Number.isInteger(row.latencyMs) && row.latencyMs > 0);
-      if (row.status !== 200) {
-        continue;
+  it("keeps the status mix roughly 95% 200 with a mix of 400/401/502/503 for every org", () => {
+    for (const { org, result } of GENERATED) {
+      const counts = new Map();
+      for (const row of result.rows) {
+        counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
       }
-      const list = latenciesByModel.get(row.model) ?? [];
-      list.push(row.latencyMs);
-      latenciesByModel.set(row.model, list);
+
+      const ratio200 = (counts.get(200) ?? 0) / result.rowCount;
+      assert.ok(
+        ratio200 > 0.93 && ratio200 < 0.97,
+        `${org.name} 200 ratio was ${ratio200}`,
+      );
+      for (const status of [400, 401, 502, 503]) {
+        assert.ok((counts.get(status) ?? 0) > 0, `${org.name} missing status ${status}`);
+      }
+      const total = [...counts.values()].reduce((sum, value) => sum + value, 0);
+      assert.equal(total, result.rowCount);
     }
-
-    const average = (values) =>
-      values.reduce((sum, value) => sum + value, 0) / values.length;
-    const average20b = average(latenciesByModel.get("openai/gpt-oss-20b"));
-    const average120b = average(
-      latenciesByModel.get("openai/gpt-oss-120b"),
-    );
-
-    assert.ok(
-      average120b > average20b,
-      `expected 120b latency (${average120b}) > 20b (${average20b})`,
-    );
   });
 
-  it("clusters traffic in IST business hours", () => {
-    let businessHours = 0;
-    let otherHours = 0;
+  it("reuses the existing cost function with current model prices and USD_TO_INR, including Gemini thinking tokens", () => {
+    for (const { result } of GENERATED) {
+      for (const row of result.rows) {
+        if (row.status !== 200) {
+          assert.equal(row.costInr, "0.000000");
+          continue;
+        }
 
-    for (const row of generated.rows) {
-      const hour = istShift(row.createdAt).getUTCHours();
-      if (hour >= 9 && hour <= 18) {
-        businessHours += 1;
-      } else {
-        otherHours += 1;
+        const model = MODEL_BY_KEY.get(`${row.provider}/${row.model}`);
+        assert.ok(model, `missing pricing for ${row.provider}/${row.model}`);
+        const resultCost = calculateCostInr(
+          {
+            inputUsdPerM: model.inputUsdPerM,
+            outputUsdPerM: model.outputUsdPerM,
+          },
+          {
+            promptTokens: row.promptTokens,
+            completionTokens: row.completionTokens,
+          },
+          USD_TO_INR,
+        );
+
+        assert.equal(resultCost.reason, undefined);
+        assert.equal(row.costInr, resultCost.costInr);
+        assert.match(row.costInr, /^\d+\.\d{6}$/);
+      }
+    }
+  });
+
+  it("uses realistic positive latencies with higher average latency for premium models in Orbit", () => {
+    for (const { result } of GENERATED) {
+      for (const row of result.rows) {
+        assert.ok(Number.isInteger(row.latencyMs) && row.latencyMs > 0);
       }
     }
 
+    const orbit = GENERATED_BY_KEY.get("orbit").result;
+    const averageLatency = (predicate) => {
+      const values = orbit.rows
+        .filter((row) => row.status === 200 && predicate(row))
+        .map((row) => row.latencyMs);
+      return values.reduce((sum, value) => sum + value, 0) / values.length;
+    };
+    const premium = averageLatency((row) =>
+      ["gemini-4-hydrogen", "gemini-helium"].includes(row.model),
+    );
+    const cheap = averageLatency(
+      (row) =>
+        row.model === "openai/gpt-oss-20b" ||
+        row.model === "gemini-3.1-flash-lite",
+    );
     assert.ok(
-      businessHours > otherHours,
-      `expected 9-18 IST rows (${businessHours}) > other rows (${otherHours})`,
+      premium > cheap,
+      `expected premium latency (${premium}) > cheap (${cheap})`,
     );
   });
 
-  it("lands month-to-date spend in INR 1,500-2,500 and calibrates budgets to nearest 50", () => {
+  it("calibrates budgets per org from IST month-to-date spend: one ~110%, one ~85%, rest 30-60%, with step rounding", () => {
     const monthStart = Date.UTC(2026, 11, 1) - 330 * 60 * 1000;
-    const spendByTeam = new Map(
-      generated.teams.map((team) => [team.name, 0n]),
-    );
 
-    for (const row of generated.rows) {
-      const time = row.createdAt.getTime();
-      if (time < monthStart || time > NOW.getTime()) {
-        continue;
+    for (const { org, result } of GENERATED) {
+      const spendByTeam = new Map(
+        result.teams.map((team) => [team.name, 0n]),
+      );
+
+      for (const row of result.rows) {
+        const time = row.createdAt.getTime();
+        if (time < monthStart || time > NOW.getTime()) {
+          continue;
+        }
+        spendByTeam.set(
+          row.teamName,
+          spendByTeam.get(row.teamName) + costToMicros(row.costInr),
+        );
       }
-      spendByTeam.set(
-        row.teamName,
-        spendByTeam.get(row.teamName) + costToMicros(row.costInr),
-      );
-    }
 
-    const byName = new Map(
-      generated.teams.map((team) => [team.name, team]),
-    );
-
-    for (const team of generated.teams) {
+      let totalSpendMicros = 0n;
+      for (const team of result.teams) {
+        const spendMicros = spendByTeam.get(team.name);
+        totalSpendMicros += spendMicros;
+        assert.equal(
+          team.spendMonthInr,
+          microsToDecimal6(spendMicros),
+          `${org.name}/${team.name} spend mismatch`,
+        );
+        assert.match(team.monthlyBudgetInr, /^\d+\.00$/);
+        const budget = Number(team.monthlyBudgetInr);
+        assert.ok(budget >= 100, `${org.name}/${team.name} budget below minimum`);
+        if (budget < 5000) {
+          assert.equal(
+            budget % 50,
+            0,
+            `${org.name}/${team.name} under-5000 budget ${budget} not a multiple of 50`,
+          );
+        } else {
+          assert.equal(
+            budget % 500,
+            0,
+            `${org.name}/${team.name} >=5000 budget ${budget} not a multiple of 500`,
+          );
+        }
+        const recomputedRatio = Number(
+          (
+            (Number(team.spendMonthInr) / budget) *
+            100
+          ).toFixed(2),
+        );
+        assert.equal(team.budgetRatioPercent, recomputedRatio);
+      }
       assert.equal(
-        team.spendMonthInr,
-        microsToDecimal6(spendByTeam.get(team.name)),
+        result.totalSpendMonthInr,
+        microsToDecimal6(totalSpendMicros),
       );
-      assert.match(team.monthlyBudgetInr, /^\d+\.00$/);
-      const budget = Number(team.monthlyBudgetInr);
-      assert.ok(budget >= 100, `${team.name} budget below minimum`);
-      assert.equal(budget % 50, 0, `${team.name} budget not a multiple of 50`);
-      const recomputedRatio = Number(
-        (
-          (Number(team.spendMonthInr) / Number(team.monthlyBudgetInr)) *
-          100
-        ).toFixed(2),
+
+      const teamsByTarget = new Map(
+        result.teams.map((team) => [team.targetBudgetRatio, team]),
       );
-      assert.equal(team.budgetRatioPercent, recomputedRatio);
+      const over = teamsByTarget.get(1.1);
+      const near = teamsByTarget.get(0.85);
+      assert.ok(over && near);
+      assert.ok(
+        over.budgetRatioPercent >= 104 && over.budgetRatioPercent <= 116,
+        `${org.name} over team ratio ${over.budgetRatioPercent}`,
+      );
+      assert.ok(over.budgetRatioPercent > 100);
+      assert.ok(
+        near.budgetRatioPercent >= 80 && near.budgetRatioPercent <= 90,
+        `${org.name} near team ratio ${near.budgetRatioPercent}`,
+      );
+      for (const team of result.teams) {
+        if (team === over || team === near) {
+          continue;
+        }
+        assert.ok(
+          team.budgetRatioPercent >= 30 && team.budgetRatioPercent <= 60,
+          `${org.name}/${team.name} lower-band ratio ${team.budgetRatioPercent}`,
+        );
+      }
     }
-
-    const totalSpend = Number(generated.totalSpendMonthInr);
-    assert.ok(
-      totalSpend >= 1500 && totalSpend <= 2500,
-      `month-to-date spend was INR ${totalSpend}`,
-    );
-
-    const platform = byName.get("Platform");
-    const search = byName.get("Search");
-    const support = byName.get("Support Bot");
-    const dataScience = byName.get("Data Science");
-
-    assert.ok(
-      platform.budgetRatioPercent >= 105 &&
-        platform.budgetRatioPercent <= 115,
-      `Platform ratio ${platform.budgetRatioPercent}`,
-    );
-    assert.ok(
-      search.budgetRatioPercent >= 80 && search.budgetRatioPercent <= 90,
-      `Search ratio ${search.budgetRatioPercent}`,
-    );
-    assert.ok(
-      support.budgetRatioPercent >= 30 && support.budgetRatioPercent <= 60,
-      `Support Bot ratio ${support.budgetRatioPercent}`,
-    );
-    assert.ok(
-      dataScience.budgetRatioPercent >= 30 &&
-        dataScience.budgetRatioPercent <= 60,
-      `Data Science ratio ${dataScience.budgetRatioPercent}`,
-    );
   });
 
-  it("rejects missing required models, invalid USD_TO_INR, missing team mappings and missing revoked key", () => {
+  it("rejects missing required models, unconfigured org models, invalid USD_TO_INR, missing team mappings and missing revoked key", () => {
+    for (const missingModel of [
+      "openai/gpt-oss-120b",
+      "qwen/qwen3.8-27b",
+      "gemini-4-hydrogen",
+    ]) {
+      assert.throws(
+        () =>
+          generateOrg(0, {
+            models: MODELS.filter(
+              (model) => model.modelName !== missingModel,
+            ),
+          }),
+        /Required model pricing row is missing/,
+      );
+    }
+    assert.throws(() => generateOrg(0, { usdToInr: "" }), /USD_TO_INR/);
+    assert.throws(() => generateOrg(0, { usdToInr: "abc" }), /USD_TO_INR/);
     assert.throws(
       () =>
-        generate({
-          models: MODELS.filter(
-            (model) => model.modelName !== "openai/gpt-oss-120b",
-          ),
+        generateOrg(0, {
+          teams: mappingFor(DEMO_ORGS[0], 0).teams.slice(0, 3),
         }),
-      /Required model pricing row is missing/,
-    );
-    assert.throws(() => generate({ usdToInr: "" }), /USD_TO_INR/);
-    assert.throws(() => generate({ usdToInr: "abc" }), /USD_TO_INR/);
-    assert.throws(
-      () => generate({ teams: TEAM_MAPPINGS.slice(0, 3) }),
       /requires an id and keyId/,
     );
     assert.throws(
-      () => generate({ revokedKey: undefined }),
+      () => generateOrg(0, { revokedKey: undefined }),
       /revokedKey\.keyId/,
     );
-    assert.throws(() => generate({ days: 0 }), /positive integer/);
+    assert.throws(() => generateOrg(0, { days: 0 }), /positive integer/);
   });
 });

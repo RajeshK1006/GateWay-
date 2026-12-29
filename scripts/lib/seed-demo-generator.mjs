@@ -1,39 +1,50 @@
 /**
  * Pure deterministic generator for the SD-01 demo seed.
  *
- * Given the same seed, day count, "now" instant, model pricing, USD_TO_INR
- * rate and team/key ids, this module always produces the same rows and
- * calibrated budgets. It performs no I/O: `scripts/seed-demo.mjs` owns the
+ * Given the same seed, org profile, day count, "now" instant, model pricing,
+ * USD_TO_INR rate and team/key ids, this module always produces the same rows
+ * and calibrated budgets. It performs no I/O: `scripts/seed-demo.mjs` owns the
  * database writes and `--clean` deletes.
  */
 
 import { calculateCostInr, parseUsdToInr } from "../../src/lib/gateway/cost.ts";
 
-export const DEMO_ORG_NAME = "Acme Corp (demo)";
-export const DEMO_SEED = "sd-01-acme-demo-v1";
 export const DEFAULT_DAYS = 30;
 
 export const FEATURE_TAG_PREFIX = "seed:";
 export const FEATURE_TAG_PATTERN = "seed:%";
 
 export const REVOKED_KEY_NAME = "seed: Old CI key";
-export const REVOKED_KEY_TEAM = "Platform";
 export const REVOKED_KEY_DAYS_AGO = 10;
 
-export const REQUIRED_MODELS = [
-  {
-    key: "groq/openai/gpt-oss-20b",
-    provider: "groq",
-    modelName: "openai/gpt-oss-20b",
-  },
-  {
-    key: "groq/openai/gpt-oss-120b",
-    provider: "groq",
-    modelName: "openai/gpt-oss-120b",
-  },
+const G20B = "groq/openai/gpt-oss-20b";
+const G120B = "groq/openai/gpt-oss-120b";
+const GQWEN = "groq/qwen/qwen3.8-27b";
+const GEMINI_3_FLASH = "gemini/gemini-3-flash-preview";
+const GEMINI_31_LITE = "gemini/gemini-3.1-flash-lite";
+const GEMINI_35_LITE = "gemini/gemini-3.5-flash-lite";
+const GEMINI_36_FLASH = "gemini/gemini-3.6-flash";
+const GEMINI_HYDROGEN = "gemini/gemini-4-hydrogen";
+const GEMINI_HELIUM = "gemini/gemini-helium";
+
+// The full nine-model catalogue currently in public.models. Every model must
+// exist in the pricing table and every provider must be configured locally.
+export const CATALOGUE_MODELS = [
+  { key: G20B, provider: "groq", modelName: "openai/gpt-oss-20b" },
+  { key: G120B, provider: "groq", modelName: "openai/gpt-oss-120b" },
+  { key: GQWEN, provider: "groq", modelName: "qwen/qwen3.8-27b" },
+  { key: GEMINI_3_FLASH, provider: "gemini", modelName: "gemini-3-flash-preview" },
+  { key: GEMINI_31_LITE, provider: "gemini", modelName: "gemini-3.1-flash-lite" },
+  { key: GEMINI_35_LITE, provider: "gemini", modelName: "gemini-3.5-flash-lite" },
+  { key: GEMINI_36_FLASH, provider: "gemini", modelName: "gemini-3.6-flash" },
+  { key: GEMINI_HYDROGEN, provider: "gemini", modelName: "gemini-4-hydrogen" },
+  { key: GEMINI_HELIUM, provider: "gemini", modelName: "gemini-helium" },
 ];
 
-export const DEMO_USER_TAGS = [
+// Kept as an alias for older tests/docs that refer to required models.
+export const REQUIRED_MODELS = CATALOGUE_MODELS;
+
+const ACME_USER_TAGS = [
   "priya@acme.example",
   "arjun@acme.example",
   "neha@acme.example",
@@ -51,10 +62,50 @@ export const DEMO_USER_TAGS = [
   "isha@acme.example",
 ];
 
-// Token ranges by feature type. These are 3x the first-pass real-world ranges
-// (RAG 6k-14k, code review 3k-9k, summaries 2k-6k, chat 800-2.5k) because the
-// first pass landed well below the required INR 1,500-2,500 monthly spend
-// target at 10k-14k rows. Model prices were not changed.
+const NIMBUS_USER_TAGS = [
+  "aisha@nimbus.example",
+  "rahul@nimbus.example",
+  "megha@nimbus.example",
+  "arjun@nimbus.example",
+  "kavya@nimbus.example",
+  "sanjay@nimbus.example",
+  "neha@nimbus.example",
+  "vikram@nimbus.example",
+  "pooja@nimbus.example",
+  "aditya@nimbus.example",
+  "divya@nimbus.example",
+  "nikhil@nimbus.example",
+];
+
+const KIRANA_USER_TAGS = [
+  "ramesh@kirana.example",
+  "sunita@kirana.example",
+  "arjun@kirana.example",
+  "priya@kirana.example",
+  "deepak@kirana.example",
+  "neha@kirana.example",
+  "vikas@kirana.example",
+  "anita@kirana.example",
+  "suresh@kirana.example",
+  "kavita@kirana.example",
+];
+
+const ORBIT_USER_TAGS = [
+  "aarav@orbit.example",
+  "isha@orbit.example",
+  "rohan@orbit.example",
+  "meera@orbit.example",
+  "karthik@orbit.example",
+  "sneha@orbit.example",
+  "siddharth@orbit.example",
+  "divya@orbit.example",
+  "nikhil@orbit.example",
+  "ananya@orbit.example",
+  "arjun@orbit.example",
+  "neha@orbit.example",
+];
+
+// Token ranges by feature type (3x the first-pass real-world ranges).
 export const TOKEN_RANGES = {
   rag: {
     prompt: [18000, 42000],
@@ -74,119 +125,460 @@ export const TOKEN_RANGES = {
   },
 };
 
-// Four teams with 3 features each. `targetBudgetRatio` is the desired monthly
-// spend / budget ratio used after rows are generated: one team over budget
-// (~110%), one near the limit (~85%), two comfortably below (30-60%).
-// `gpt-oss-120b` is used for heavier features and carries ~30% of traffic.
-export const TEAM_DEFINITIONS = [
+/**
+ * Four demo customer organizations. `targetBudgetRatio` is the desired
+ * month-to-date spend / budget ratio used after rows are generated: one team
+ * over budget (~110%), one near the limit (~85%), the rest comfortably below
+ * (30-60%). Model weights per feature keep cheap models busiest and send
+ * premium models to the heavy features.
+ */
+export const DEMO_ORGS = [
   {
-    name: "Platform",
-    weight: 0.34,
-    targetBudgetRatio: 1.1,
-    features: [
+    key: "acme",
+    name: "Acme Corp (demo)",
+    seed: "sd-01-acme-multi-v1",
+    userDomain: "acme.example",
+    userTags: ACME_USER_TAGS,
+    weekdayBaseRows: 500,
+    weekendBaseRows: 178,
+    revokedKeyTeam: "Platform",
+    teams: [
       {
-        name: "code-review",
-        weight: 0.45,
-        modelKey: "groq/openai/gpt-oss-120b",
-        tokenRange: "codeReview",
+        name: "Platform",
+        weight: 0.34,
+        targetBudgetRatio: 1.1,
+        features: [
+          {
+            name: "code-review",
+            weight: 0.45,
+            tokenRange: "codeReview",
+            models: [{ modelKey: G120B, weight: 1 }],
+          },
+          {
+            name: "deploy-summary",
+            weight: 0.3,
+            tokenRange: "summary",
+            models: [{ modelKey: G20B, weight: 1 }],
+          },
+          {
+            name: "sdk-chat",
+            weight: 0.25,
+            tokenRange: "chat",
+            models: [{ modelKey: G20B, weight: 1 }],
+          },
+        ],
       },
       {
-        name: "deploy-summary",
-        weight: 0.3,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "summary",
+        name: "Search",
+        weight: 0.27,
+        targetBudgetRatio: 0.85,
+        features: [
+          {
+            name: "rag-search",
+            weight: 0.55,
+            tokenRange: "rag",
+            models: [
+              { modelKey: GEMINI_3_FLASH, weight: 0.7 },
+              { modelKey: GEMINI_36_FLASH, weight: 0.3 },
+            ],
+          },
+          {
+            name: "query-rewrite",
+            weight: 0.2,
+            tokenRange: "chat",
+            models: [{ modelKey: G20B, weight: 1 }],
+          },
+          {
+            name: "search-ranking",
+            weight: 0.25,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_31_LITE, weight: 1 }],
+          },
+        ],
       },
       {
-        name: "sdk-chat",
-        weight: 0.25,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "chat",
+        name: "Support Bot",
+        weight: 0.22,
+        targetBudgetRatio: 0.55,
+        features: [
+          {
+            name: "ticket-summary",
+            weight: 0.37,
+            tokenRange: "summary",
+            models: [{ modelKey: G120B, weight: 1 }],
+          },
+          {
+            name: "ticket-reply",
+            weight: 0.38,
+            tokenRange: "chat",
+            models: [{ modelKey: G20B, weight: 1 }],
+          },
+          {
+            name: "faq-lookup",
+            weight: 0.25,
+            tokenRange: "chat",
+            models: [{ modelKey: G20B, weight: 1 }],
+          },
+        ],
+      },
+      {
+        name: "Data Science",
+        weight: 0.17,
+        targetBudgetRatio: 0.4,
+        features: [
+          {
+            name: "sql-assistant",
+            weight: 0.36,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_31_LITE, weight: 1 }],
+          },
+          {
+            name: "analytics-insights",
+            weight: 0.39,
+            tokenRange: "summary",
+            models: [{ modelKey: G120B, weight: 1 }],
+          },
+          {
+            name: "notebook-explain",
+            weight: 0.25,
+            tokenRange: "summary",
+            models: [{ modelKey: G20B, weight: 1 }],
+          },
+        ],
       },
     ],
   },
   {
-    name: "Search",
-    weight: 0.27,
-    targetBudgetRatio: 0.85,
-    features: [
+    key: "nimbus",
+    name: "Nimbus Health (demo)",
+    seed: "sd-01-nimbus-multi-v1",
+    userDomain: "nimbus.example",
+    userTags: NIMBUS_USER_TAGS,
+    weekdayBaseRows: 248,
+    weekendBaseRows: 88,
+    revokedKeyTeam: "Clinical Notes",
+    teams: [
       {
-        name: "rag-search",
-        weight: 0.55,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "rag",
+        name: "Clinical Notes",
+        weight: 0.42,
+        targetBudgetRatio: 1.1,
+        features: [
+          {
+            name: "long-context-summary",
+            weight: 0.5,
+            tokenRange: "rag",
+            models: [
+              { modelKey: GEMINI_36_FLASH, weight: 0.55 },
+              { modelKey: GEMINI_3_FLASH, weight: 0.45 },
+            ],
+          },
+          {
+            name: "note-formatting",
+            weight: 0.3,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_31_LITE, weight: 1 }],
+          },
+          {
+            name: "discharge-summary",
+            weight: 0.2,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_36_FLASH, weight: 1 }],
+          },
+        ],
       },
       {
-        name: "query-rewrite",
-        weight: 0.2,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "chat",
-      },
-      {
-        name: "search-ranking",
-        weight: 0.25,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "summary",
-      },
-    ],
-  },
-  {
-    name: "Support Bot",
-    weight: 0.22,
-    targetBudgetRatio: 0.55,
-    features: [
-      {
-        name: "ticket-summary",
-        weight: 0.37,
-        modelKey: "groq/openai/gpt-oss-120b",
-        tokenRange: "summary",
-      },
-      {
-        name: "ticket-reply",
-        weight: 0.38,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "chat",
-      },
-      {
-        name: "faq-lookup",
-        weight: 0.25,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "chat",
-      },
-    ],
-  },
-  {
-    name: "Data Science",
-    weight: 0.17,
-    targetBudgetRatio: 0.4,
-    features: [
-      {
-        name: "sql-assistant",
+        name: "Patient Chat",
         weight: 0.36,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "summary",
+        targetBudgetRatio: 0.85,
+        features: [
+          {
+            name: "patient-reply",
+            weight: 0.5,
+            tokenRange: "chat",
+            models: [
+              { modelKey: GEMINI_31_LITE, weight: 0.6 },
+              { modelKey: G20B, weight: 0.4 },
+            ],
+          },
+          {
+            name: "symptom-triage",
+            weight: 0.3,
+            tokenRange: "summary",
+            models: [
+              { modelKey: GEMINI_3_FLASH, weight: 0.7 },
+              { modelKey: G120B, weight: 0.3 },
+            ],
+          },
+          {
+            name: "follow-up-summary",
+            weight: 0.2,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_35_LITE, weight: 1 }],
+          },
+        ],
       },
       {
-        name: "analytics-insights",
-        weight: 0.39,
-        modelKey: "groq/openai/gpt-oss-120b",
-        tokenRange: "summary",
+        name: "Research",
+        weight: 0.22,
+        targetBudgetRatio: 0.45,
+        features: [
+          {
+            name: "literature-rag",
+            weight: 0.5,
+            tokenRange: "rag",
+            models: [{ modelKey: GEMINI_3_FLASH, weight: 1 }],
+          },
+          {
+            name: "cohort-query",
+            weight: 0.3,
+            tokenRange: "rag",
+            models: [{ modelKey: GEMINI_36_FLASH, weight: 1 }],
+          },
+          {
+            name: "abstract-summary",
+            weight: 0.2,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_35_LITE, weight: 1 }],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: "kirana",
+    name: "Kirana Retail (demo)",
+    seed: "sd-01-kirana-multi-v1",
+    userDomain: "kirana.example",
+    userTags: KIRANA_USER_TAGS,
+    weekdayBaseRows: 331,
+    weekendBaseRows: 118,
+    revokedKeyTeam: "Catalog",
+    teams: [
+      {
+        name: "Catalog",
+        weight: 0.38,
+        targetBudgetRatio: 1.1,
+        features: [
+          {
+            name: "product-description",
+            weight: 0.45,
+            tokenRange: "summary",
+            models: [
+              { modelKey: GEMINI_31_LITE, weight: 0.6 },
+              { modelKey: G20B, weight: 0.4 },
+            ],
+          },
+          {
+            name: "catalog-enrichment",
+            weight: 0.35,
+            tokenRange: "summary",
+            models: [
+              { modelKey: GEMINI_35_LITE, weight: 0.7 },
+              { modelKey: GEMINI_3_FLASH, weight: 0.3 },
+            ],
+          },
+          {
+            name: "image-alt-text",
+            weight: 0.2,
+            tokenRange: "chat",
+            models: [{ modelKey: G20B, weight: 1 }],
+          },
+        ],
       },
       {
-        name: "notebook-explain",
+        name: "Customer Support",
+        weight: 0.4,
+        targetBudgetRatio: 0.85,
+        features: [
+          {
+            name: "order-reply",
+            weight: 0.45,
+            tokenRange: "chat",
+            models: [
+              { modelKey: G20B, weight: 0.6 },
+              { modelKey: GEMINI_31_LITE, weight: 0.4 },
+            ],
+          },
+          {
+            name: "return-summary",
+            weight: 0.3,
+            tokenRange: "summary",
+            models: [
+              { modelKey: GEMINI_35_LITE, weight: 0.7 },
+              { modelKey: G120B, weight: 0.3 },
+            ],
+          },
+          {
+            name: "faq-answer",
+            weight: 0.25,
+            tokenRange: "chat",
+            models: [{ modelKey: GEMINI_31_LITE, weight: 1 }],
+          },
+        ],
+      },
+      {
+        name: "Marketing",
+        weight: 0.22,
+        targetBudgetRatio: 0.45,
+        features: [
+          {
+            name: "campaign-copy",
+            weight: 0.45,
+            tokenRange: "summary",
+            models: [
+              { modelKey: G20B, weight: 0.5 },
+              { modelKey: GEMINI_3_FLASH, weight: 0.5 },
+            ],
+          },
+          {
+            name: "offer-summary",
+            weight: 0.35,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_31_LITE, weight: 1 }],
+          },
+          {
+            name: "trend-analysis",
+            weight: 0.2,
+            tokenRange: "summary",
+            models: [{ modelKey: G120B, weight: 1 }],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: "orbit",
+    name: "Orbit Fintech (demo)",
+    seed: "sd-01-orbit-multi-v1",
+    userDomain: "orbit.example",
+    userTags: ORBIT_USER_TAGS,
+    weekdayBaseRows: 207,
+    weekendBaseRows: 74,
+    revokedKeyTeam: "Risk",
+    teams: [
+      {
+        name: "Risk",
+        weight: 0.3,
+        targetBudgetRatio: 1.1,
+        features: [
+          {
+            name: "fraud-scoring",
+            weight: 0.55,
+            tokenRange: "summary",
+            models: [
+              { modelKey: GEMINI_HYDROGEN, weight: 0.7 },
+              { modelKey: GEMINI_HELIUM, weight: 0.3 },
+            ],
+          },
+          {
+            name: "risk-summary",
+            weight: 0.45,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_HELIUM, weight: 1 }],
+          },
+        ],
+      },
+      {
+        name: "Compliance",
         weight: 0.25,
-        modelKey: "groq/openai/gpt-oss-20b",
-        tokenRange: "summary",
+        targetBudgetRatio: 0.85,
+        features: [
+          {
+            name: "aml-review",
+            weight: 0.5,
+            tokenRange: "summary",
+            models: [
+              { modelKey: GEMINI_HYDROGEN, weight: 0.6 },
+              { modelKey: GEMINI_HELIUM, weight: 0.4 },
+            ],
+          },
+          {
+            name: "regulatory-summary",
+            weight: 0.3,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_HELIUM, weight: 1 }],
+          },
+          {
+            name: "kyc-explain",
+            weight: 0.2,
+            tokenRange: "chat",
+            models: [{ modelKey: GEMINI_36_FLASH, weight: 1 }],
+          },
+        ],
+      },
+      {
+        name: "Engineering",
+        weight: 0.27,
+        targetBudgetRatio: 0.5,
+        features: [
+          {
+            name: "code-review",
+            weight: 0.45,
+            tokenRange: "codeReview",
+            models: [
+              { modelKey: GQWEN, weight: 0.7 },
+              { modelKey: G120B, weight: 0.3 },
+            ],
+          },
+          {
+            name: "incident-summary",
+            weight: 0.3,
+            tokenRange: "summary",
+            models: [{ modelKey: GQWEN, weight: 1 }],
+          },
+          {
+            name: "deploy-chat",
+            weight: 0.25,
+            tokenRange: "chat",
+            models: [{ modelKey: G20B, weight: 1 }],
+          },
+        ],
+      },
+      {
+        name: "Support",
+        weight: 0.18,
+        targetBudgetRatio: 0.35,
+        features: [
+          {
+            name: "ticket-reply",
+            weight: 0.45,
+            tokenRange: "chat",
+            models: [
+              { modelKey: G20B, weight: 0.5 },
+              { modelKey: GEMINI_31_LITE, weight: 0.5 },
+            ],
+          },
+          {
+            name: "ticket-summary",
+            weight: 0.3,
+            tokenRange: "summary",
+            models: [{ modelKey: GEMINI_35_LITE, weight: 1 }],
+          },
+          {
+            name: "faq-lookup",
+            weight: 0.25,
+            tokenRange: "chat",
+            models: [{ modelKey: GEMINI_31_LITE, weight: 1 }],
+          },
+        ],
       },
     ],
   },
 ];
 
+// Backward-compatible aliases for the Acme profile.
+export const DEMO_ORG_NAME = DEMO_ORGS[0].name;
+export const DEMO_SEED = DEMO_ORGS[0].seed;
+export const DEMO_USER_TAGS = DEMO_ORGS[0].userTags;
+export const TEAM_DEFINITIONS = DEMO_ORGS[0].teams;
+export const REVOKED_KEY_TEAM = DEMO_ORGS[0].revokedKeyTeam;
+
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COST_MICROS_SCALE = 1_000_000n;
-const WEEKDAY_BASE_ROWS = 520;
-const WEEKEND_BASE_ROWS = 185;
-const BUDGET_STEP_INR = 50;
+const SMALL_BUDGET_STEP_INR = 50;
+const LARGE_BUDGET_STEP_INR = 500;
+const LARGE_BUDGET_THRESHOLD_INR = 5000;
 const MIN_BUDGET_INR = 100;
 
 // Teams are busiest during Indian business hours, with a quieter night.
@@ -196,17 +588,17 @@ const IST_HOUR_WEIGHTS = [
 ];
 
 const MODEL_LATENCY = {
-  "groq/openai/gpt-oss-20b": {
-    base: 260,
-    jitter: 700,
-    perCompletionToken: 1.4,
-  },
-  "groq/openai/gpt-oss-120b": {
-    base: 820,
-    jitter: 1800,
-    perCompletionToken: 2.2,
-  },
+  [G20B]: { base: 240, jitter: 650, perCompletionToken: 1.3 },
+  [G120B]: { base: 760, jitter: 1600, perCompletionToken: 2.0 },
+  [GQWEN]: { base: 900, jitter: 2000, perCompletionToken: 2.4 },
+  [GEMINI_31_LITE]: { base: 320, jitter: 800, perCompletionToken: 1.5 },
+  [GEMINI_35_LITE]: { base: 340, jitter: 850, perCompletionToken: 1.55 },
+  [GEMINI_3_FLASH]: { base: 620, jitter: 1400, perCompletionToken: 1.9 },
+  [GEMINI_36_FLASH]: { base: 700, jitter: 1500, perCompletionToken: 2.0 },
+  [GEMINI_HYDROGEN]: { base: 1100, jitter: 2400, perCompletionToken: 2.8 },
+  [GEMINI_HELIUM]: { base: 1150, jitter: 2500, perCompletionToken: 2.9 },
 };
+const DEFAULT_LATENCY = { base: 500, jitter: 1200, perCompletionToken: 1.8 };
 
 const ERROR_STATUS_WEIGHTS = [
   [400, 0.35],
@@ -331,15 +723,16 @@ function calibrateBudget(spendMicros, targetRatio) {
   }
 
   const target = spendInr / targetRatio;
-  const rounded = Math.max(
-    MIN_BUDGET_INR,
-    Math.round(target / BUDGET_STEP_INR) * BUDGET_STEP_INR,
-  );
+  const step =
+    target < LARGE_BUDGET_THRESHOLD_INR
+      ? SMALL_BUDGET_STEP_INR
+      : LARGE_BUDGET_STEP_INR;
+  const rounded = Math.max(MIN_BUDGET_INR, Math.round(target / step) * step);
 
   return rounded.toFixed(2);
 }
 
-function resolveTeamMappings(teams) {
+function resolveTeamMappings(org, teams) {
   const byName = new Map();
 
   for (const team of teams ?? []) {
@@ -348,7 +741,7 @@ function resolveTeamMappings(teams) {
     }
   }
 
-  return TEAM_DEFINITIONS.map((definition) => {
+  return org.teams.map((definition) => {
     const mapping = byName.get(definition.name);
     if (!mapping || !mapping.id || !mapping.keyId) {
       throw new Error(
@@ -388,7 +781,7 @@ function resolveModels(models) {
   return byKey;
 }
 
-function resolveRevokedKey(revokedKey) {
+function resolveRevokedKey(org, revokedKey) {
   if (!revokedKey || typeof revokedKey.keyId !== "string" || !revokedKey.keyId) {
     throw new Error(
       `Seed generator requires a revokedKey.keyId for "${REVOKED_KEY_NAME}".`,
@@ -397,24 +790,36 @@ function resolveRevokedKey(revokedKey) {
 
   return {
     name: REVOKED_KEY_NAME,
-    teamName: revokedKey.teamName ?? REVOKED_KEY_TEAM,
+    teamName: revokedKey.teamName ?? org.revokedKeyTeam,
     keyId: revokedKey.keyId,
   };
 }
 
+function resolveOrg(org) {
+  if (!org || !Array.isArray(org.teams)) {
+    return DEMO_ORGS[0];
+  }
+
+  return org;
+}
+
 /**
- * Generate deterministic demo traffic rows and calibrated team budgets.
+ * Generate deterministic demo traffic rows and calibrated team budgets for one
+ * demo org profile (defaults to Acme when `org` is omitted).
  */
 export function generateDemoSeedTraffic({
+  org,
   days = DEFAULT_DAYS,
   now = new Date(),
-  seed = DEMO_SEED,
+  seed,
   models,
   usdToInr,
   orgId,
   teams,
   revokedKey,
 }) {
+  const resolvedOrg = resolveOrg(org);
+
   if (!Number.isInteger(days) || days < 1) {
     throw new Error("--days must be a positive integer.");
   }
@@ -438,8 +843,8 @@ export function generateDemoSeedTraffic({
   }
 
   const modelByKey = resolveModels(models);
-  const resolvedTeams = resolveTeamMappings(teams);
-  const resolvedRevokedKey = resolveRevokedKey(revokedKey);
+  const resolvedTeams = resolveTeamMappings(resolvedOrg, teams);
+  const resolvedRevokedKey = resolveRevokedKey(resolvedOrg, revokedKey);
   const revokedTeam = resolvedTeams.find(
     (team) => team.name === resolvedRevokedKey.teamName,
   );
@@ -449,7 +854,7 @@ export function generateDemoSeedTraffic({
     );
   }
 
-  const rng = createPrng(seed);
+  const rng = createPrng(seed ?? resolvedOrg.seed);
   const rows = [];
   const nowMs = nowDate.getTime();
   const todayStart = istDayStartUtc(nowMs);
@@ -470,7 +875,9 @@ export function generateDemoSeedTraffic({
     const progress = days === 1 ? 1 : (days - 1 - offset) / (days - 1);
     const growth = 0.86 + 0.28 * progress;
     const noise = 0.92 + rng() * 0.16;
-    const base = weekend ? WEEKEND_BASE_ROWS : WEEKDAY_BASE_ROWS;
+    const base = weekend
+      ? resolvedOrg.weekendBaseRows
+      : resolvedOrg.weekdayBaseRows;
     const count = Math.max(
       1,
       Math.round(base * growth * noise * elapsedFraction),
@@ -484,7 +891,9 @@ export function generateDemoSeedTraffic({
         (item) => item.weight,
       );
       const userTag =
-        DEMO_USER_TAGS[Math.floor(rng() * DEMO_USER_TAGS.length)];
+        resolvedOrg.userTags[
+          Math.floor(rng() * resolvedOrg.userTags.length)
+        ];
       const status = pickStatus(rng);
       const hour = pickHour(rng);
       const minute = randomInt(rng, 0, 59);
@@ -503,8 +912,8 @@ export function generateDemoSeedTraffic({
       }
 
       if (status === 401) {
-        // Revoked key 401s: all attributed to the revoked "Old CI key" on
-        // Platform and dated strictly after revoked_at.
+        // Revoked key 401s: all attributed to the org's revoked "Old CI key"
+        // and dated strictly after revoked_at.
         team = revokedTeam;
         feature = pickWeighted(
           rng,
@@ -520,9 +929,16 @@ export function generateDemoSeedTraffic({
         }
       }
 
-      const model = modelByKey.get(feature.modelKey);
+      const chosenModel = pickWeighted(
+        rng,
+        feature.models,
+        (item) => item.weight,
+      );
+      const model = modelByKey.get(chosenModel.modelKey);
       const tokenRange = TOKEN_RANGES[feature.tokenRange];
       let promptTokens = 0;
+      let visibleCompletionTokens = 0;
+      let thinkingTokens = 0;
       let completionTokens = 0;
       let costInr = "0.000000";
       let latencyMs;
@@ -533,11 +949,21 @@ export function generateDemoSeedTraffic({
           tokenRange.prompt[0],
           tokenRange.prompt[1],
         );
-        completionTokens = randomInt(
+        visibleCompletionTokens = randomInt(
           rng,
           tokenRange.completion[0],
           tokenRange.completion[1],
         );
+        if (model.provider === "gemini") {
+          // Gemini's OpenAI-compatible endpoint hides thinking tokens from
+          // completion_tokens; the gateway normalisation bills them as output.
+          const thinkingFactor = 0.2 + rng() * 0.4;
+          thinkingTokens = Math.max(
+            1,
+            Math.round(visibleCompletionTokens * thinkingFactor),
+          );
+        }
+        completionTokens = visibleCompletionTokens + thinkingTokens;
         const cost = calculateCostInr(
           {
             inputUsdPerM: model.inputUsdPerM,
@@ -553,7 +979,8 @@ export function generateDemoSeedTraffic({
         }
         costInr = cost.costInr;
 
-        const latencySpec = MODEL_LATENCY[feature.modelKey];
+        const latencySpec =
+          MODEL_LATENCY[chosenModel.modelKey] ?? DEFAULT_LATENCY;
         latencyMs = Math.max(
           20,
           Math.round(
@@ -575,7 +1002,10 @@ export function generateDemoSeedTraffic({
         teamName: team.name,
         model: model.modelName,
         provider: model.provider,
+        modelKey: model.key,
         promptTokens,
+        visibleCompletionTokens,
+        thinkingTokens,
         completionTokens,
         costInr,
         latencyMs,
@@ -637,14 +1067,18 @@ export function generateDemoSeedTraffic({
       features: team.features.map((feature) => ({
         name: feature.name,
         featureTag: `${FEATURE_TAG_PREFIX}${feature.name}`,
-        modelKey: feature.modelKey,
         tokenRange: feature.tokenRange,
+        models: feature.models.map((item) => ({ ...item })),
       })),
     };
   });
 
   return {
-    seed,
+    orgKey: resolvedOrg.key,
+    orgName: resolvedOrg.name,
+    userDomain: resolvedOrg.userDomain,
+    userTags: resolvedOrg.userTags,
+    seed: seed ?? resolvedOrg.seed,
     days,
     orgId,
     now: nowDate,
