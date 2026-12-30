@@ -72,12 +72,16 @@ function istStart(day: string): Date {
   return start;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Compute the selected range and the previous period using IST calendar days.
  *
  * - Current: the last N IST calendar days including today, from 00:00 IST
  *   N-1 days ago up to `now`.
- * - Previous: the N IST calendar days immediately before the current period.
+ * - Previous: the like-for-like N-day window ending N days before `now`
+ *   (`current.start - N days` to `now - N days`), so a partial current day is
+ *   compared with the same partial day N days earlier.
  * - Month to date: from 00:00 IST on the 1st of the current IST month to `now`.
  */
 export function getDashboardPeriods(
@@ -89,9 +93,12 @@ export function getDashboardPeriods(
   const currentFromDate = addIstDays(today, -(days - 1));
   const currentStart = istStart(currentFromDate);
 
-  const previousToDate = addIstDays(currentFromDate, -1);
-  const previousFromDate = addIstDays(previousToDate, -(days - 1));
-  const previousStart = istStart(previousFromDate);
+  const previousStart = new Date(currentStart.getTime() - days * DAY_MS);
+  const previousEndExclusive = new Date(now.getTime() - days * DAY_MS);
+  const previousFromDate = addIstDays(currentFromDate, -days);
+  const previousToDate = toIstDateString(
+    new Date(previousEndExclusive.getTime() - 1),
+  );
 
   const monthStartDate = `${today.slice(0, 7)}-01`;
   const monthStart = istStart(monthStartDate);
@@ -110,7 +117,7 @@ export function getDashboardPeriods(
       fromDate: previousFromDate,
       toDate: previousToDate,
       start: previousStart,
-      endExclusive: currentStart,
+      endExclusive: previousEndExclusive,
     },
     monthToDate: {
       fromDate: monthStartDate,

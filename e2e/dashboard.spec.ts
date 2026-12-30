@@ -113,6 +113,48 @@ test("Dashboard shows five KPI cards, the daily spend chart and switches ranges"
   monitor.assertClean();
 });
 
+test("Dashboard shows team budgets, top users and cost by model breakdowns", async ({
+  page,
+}) => {
+  const monitor = createMonitor(page);
+
+  await page.goto("/dashboard");
+
+  const teamSection = page.getByRole("region", {
+    name: "Team budgets — this month (IST)",
+  });
+  await expect(teamSection).toBeVisible();
+
+  const overBudgetRow = teamSection.locator(
+    '[data-team-budget="test_s12_e2e_team"]',
+  );
+  await expect(overBudgetRow).toBeVisible();
+  await expect(overBudgetRow).toHaveAttribute("data-over-budget", "true");
+  await expect(overBudgetRow).toContainText("test_s12_e2e_team");
+  await expect(overBudgetRow).toContainText("₹150.00 of ₹100.00 · 150.00%");
+  await expect(overBudgetRow).toContainText("Over budget");
+  await expect(
+    overBudgetRow.getByText("Over budget", { exact: true }),
+  ).toBeVisible();
+
+  const noTeamRow = teamSection.locator('[data-team-budget="No team"]');
+  await expect(noTeamRow).toBeVisible();
+  await expect(noTeamRow).toContainText("No budget");
+
+  const topUsersSection = page.getByRole("region", { name: "Top users" });
+  await expect(topUsersSection).toBeVisible();
+  await expect(topUsersSection).toContainText("test_s12_e2e_user");
+  await expect(topUsersSection).toContainText("₹150.00");
+
+  const modelSection = page.getByRole("region", { name: "Cost by model" });
+  await expect(modelSection).toBeVisible();
+  await expect(modelSection).toContainText("groq/e2e-model");
+  await expect(modelSection).toContainText("₹150.00");
+
+  await expectNoPageOverflow(page);
+  monitor.assertClean();
+});
+
 test("Dashboard nav link opens /dashboard and keeps navigation state", async ({
   page,
 }) => {

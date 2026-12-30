@@ -9,6 +9,7 @@ import {
   cleanupDashboardFixtures,
   seedDashboardFixtures,
   TEST_S11_PREFIX,
+  TEST_S12_PREFIX,
 } from "../tests/helpers/dashboard-fixtures.mjs";
 import {
   cleanupRequestLogFixtures,
@@ -30,6 +31,8 @@ const REQUIRED_E2E_ENV = [
 
 const E2E_LOG_FIXTURE_PREFIX = `${TEST_S10_PREFIX}e2e_smoke`;
 const E2E_DASHBOARD_FIXTURE_PREFIX = `${TEST_S11_PREFIX}e2e_dashboard`;
+const E2E_S12_FIXTURE_PREFIX = `${TEST_S12_PREFIX}e2e_breakdowns`;
+const E2E_S12_TEAM_NAME = `${TEST_S12_PREFIX}e2e_team`;
 
 type SqlClient = {
   query: (
@@ -243,12 +246,60 @@ export default async function globalSetup(
         ],
       });
 
+      // S12 breakdown fixtures: a current-MTD, over-budget team with a tagged
+      // user and model row so the three dashboard breakdown sections have
+      // deterministic fixture values on desktop and mobile.
+      await cleanupDashboardFixtures(sql, E2E_S12_FIXTURE_PREFIX);
+      await sql.query(
+        `delete from public.teams
+          where org_id = $1 and name = $2`,
+        [orgId, E2E_S12_TEAM_NAME],
+      );
+      const ownerUserRows = await sql.query(
+        `select id
+           from public.users
+          where clerk_user_id = $1`,
+        [clerkUserId],
+      );
+      const ownerUserId = ownerUserRows[0]?.id ?? null;
+      const s12TeamRows = await sql.query(
+        `insert into public.teams
+           (org_id, name, monthly_budget_inr, created_by, updated_by)
+         values ($1, $2, '100.00', $3, $3)
+         returning id`,
+        [orgId, E2E_S12_TEAM_NAME, ownerUserId],
+      );
+      const s12TeamId = s12TeamRows[0]?.id;
+      if (typeof s12TeamId !== "string") {
+        throw new Error("Unable to create the S12 Playwright fixture team.");
+      }
+
+      await seedDashboardFixtures(sql, {
+        orgId,
+        fixtureRunId: "e2e",
+        label: "breakdowns",
+        featureTagPrefix: TEST_S12_PREFIX,
+        rows: [
+          {
+            teamId: s12TeamId,
+            createdAt: new Date(),
+            costInr: "150.000000",
+            status: 200,
+            userTag: `${TEST_S12_PREFIX}e2e_user`,
+            model: "e2e-model",
+            provider: "groq",
+          },
+        ],
+      });
+
       await mkdir(path.dirname(E2E_AUTH_STATE_PATH), { recursive: true });
       await context.storageState({ path: E2E_AUTH_STATE_PATH });
 
       return async () => {
         await cleanupRequestLogFixtures(sql, E2E_LOG_FIXTURE_PREFIX);
         await cleanupDashboardFixtures(sql, E2E_DASHBOARD_FIXTURE_PREFIX);
+        await cleanupDashboardFixtures(sql, E2E_S12_FIXTURE_PREFIX);
+        await sql.query("delete from public.teams where id = $1", [s12TeamId]);
       };
     } finally {
       await context.close();
