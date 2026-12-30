@@ -130,7 +130,7 @@ describe("dashboard IST periods (pure)", () => {
     );
     assert.equal(
       periods7.previous.endExclusive.toISOString(),
-      periods7.current.start.toISOString(),
+      "2026-12-22T06:30:00.000Z",
     );
 
     const periods30 = getDashboardPeriods("30d", now);
@@ -172,8 +172,55 @@ describe("dashboard IST periods (pure)", () => {
     );
     assert.equal(
       nextDayPeriods.previous.endExclusive.toISOString(),
+      "2026-12-22T18:31:00.000Z",
+    );
+    assert.equal(nextDayPeriods.previous.fromDate, "2026-12-17");
+    assert.equal(nextDayPeriods.previous.toDate, "2026-12-23");
+  });
+
+  it("makes the previous period like-for-like, including at the IST day boundary", () => {
+    const midday = new Date("2026-12-29T12:00:00+05:30");
+    const periods = getDashboardPeriods("7d", midday);
+    assert.equal(
+      midday.getTime() - periods.previous.endExclusive.getTime(),
+      7 * 24 * 60 * 60 * 1000,
+    );
+    assert.equal(
+      periods.current.start.getTime() - periods.previous.start.getTime(),
+      7 * 24 * 60 * 60 * 1000,
+    );
+    assert.equal(
+      periods.current.endExclusive.getTime() - periods.current.start.getTime(),
+      periods.previous.endExclusive.getTime() -
+        periods.previous.start.getTime(),
+    );
+
+    const justAfterMidnight = new Date("2026-12-30T00:01:00+05:30");
+    const boundary = getDashboardPeriods("7d", justAfterMidnight);
+    assert.equal(
+      boundary.previous.start.toISOString(),
+      "2026-12-16T18:30:00.000Z",
+    );
+    assert.equal(
+      boundary.previous.endExclusive.toISOString(),
+      "2026-12-22T18:31:00.000Z",
+    );
+
+    const exactMidnight = new Date("2026-12-30T00:00:00+05:30");
+    const midnight = getDashboardPeriods("7d", exactMidnight);
+    assert.equal(
+      midnight.current.start.toISOString(),
       "2026-12-23T18:30:00.000Z",
     );
+    assert.equal(
+      midnight.previous.start.toISOString(),
+      "2026-12-16T18:30:00.000Z",
+    );
+    assert.equal(
+      midnight.previous.endExclusive.toISOString(),
+      "2026-12-22T18:30:00.000Z",
+    );
+    assert.equal(midnight.previous.toDate, "2026-12-22");
   });
 
   it("places boundary instants in the right current/previous window", () => {
@@ -189,7 +236,18 @@ describe("dashboard IST periods (pure)", () => {
 
     assert.equal(inCurrent(new Date("2026-12-23T00:01:00+05:30")), true);
     assert.equal(inCurrent(new Date("2026-12-22T23:59:00+05:30")), false);
-    assert.equal(inPrevious(new Date("2026-12-22T23:59:00+05:30")), true);
+    assert.equal(
+      inPrevious(new Date("2026-12-22T11:59:00+05:30")),
+      true,
+    );
+    assert.equal(
+      inPrevious(new Date("2026-12-22T12:00:00+05:30")),
+      false,
+    );
+    assert.equal(
+      inPrevious(new Date("2026-12-22T23:59:00+05:30")),
+      false,
+    );
     assert.equal(inPrevious(new Date("2026-12-16T00:00:00+05:30")), true);
     assert.equal(inPrevious(new Date("2026-12-15T23:59:00+05:30")), false);
     assert.equal(inCurrent(now), false);

@@ -1,13 +1,15 @@
 /**
- * Shared S11 `request_logs` fixture helper.
+ * Shared S11/S12 `request_logs` fixture helper.
  *
- * Inserts clearly marked `test_s11_`-prefixed rows for a given org/team/key.
- * Callers clean up with `cleanupDashboardFixtures()` in an `after()` hook or
- * Playwright global teardown. No module-level side effects so the same helper
- * can be used by node:test suites and Playwright setup/teardown.
+ * Inserts clearly marked `test_s11_`- or `test_s12_`-prefixed rows for a
+ * given org/team/key. Callers clean up with `cleanupDashboardFixtures()` in an
+ * `after()` hook or Playwright global teardown. No module-level side effects
+ * so the same helper can be used by node:test suites and Playwright
+ * setup/teardown.
  */
 
 export const TEST_S11_PREFIX = "test_s11_";
+export const TEST_S12_PREFIX = "test_s12_";
 
 const INSERT_COLUMNS = [
   "org_id",
@@ -29,11 +31,21 @@ const INSERT_CHUNK_SIZE = 20;
 
 /**
  * Seed explicit dashboard fixture rows for an org. Every row's feature_tag
- * starts with `test_s11_<fixtureRunId>_<label>` so cleanup is exact.
+ * starts with `<featureTagPrefix><fixtureRunId>_<label>` so cleanup is exact.
+ * Row-level `teamId`, `userTag`, `model` and `provider` override the defaults
+ * (including explicit nulls for untagged/null-model fixture cases).
  */
 export async function seedDashboardFixtures(
   sql,
-  { orgId, teamId = null, keyId = null, fixtureRunId, label = "fixtures", rows },
+  {
+    orgId,
+    teamId = null,
+    keyId = null,
+    fixtureRunId,
+    label = "fixtures",
+    featureTagPrefix = TEST_S11_PREFIX,
+    rows,
+  },
 ) {
   if (!orgId) {
     throw new Error("seedDashboardFixtures requires an orgId.");
@@ -45,7 +57,7 @@ export async function seedDashboardFixtures(
     throw new Error("seedDashboardFixtures requires at least one row.");
   }
 
-  const prefix = `${TEST_S11_PREFIX}${fixtureRunId}_${label}`;
+  const prefix = `${featureTagPrefix}${fixtureRunId}_${label}`;
   const params = [];
 
   for (const row of rows) {
@@ -55,19 +67,26 @@ export async function seedDashboardFixtures(
         : new Date(row.createdAt).toISOString();
     const status = row.status ?? 200;
     const isSuccess = status >= 200 && status < 300;
+    const rowTeamId = row.teamId === undefined ? teamId : row.teamId;
+    const rowKeyId = row.keyId === undefined ? keyId : row.keyId;
+    const rowModel =
+      row.model === undefined ? "openai/gpt-oss-20b" : row.model;
+    const rowProvider = row.provider === undefined ? "groq" : row.provider;
+    const rowUserTag =
+      row.userTag === undefined ? `${prefix}_user` : row.userTag;
 
     params.push([
       orgId,
-      teamId,
-      keyId,
-      row.model ?? "openai/gpt-oss-20b",
-      row.provider ?? "groq",
+      rowTeamId,
+      rowKeyId,
+      rowModel,
+      rowProvider,
       isSuccess ? (row.promptTokens ?? 100) : 0,
       isSuccess ? (row.completionTokens ?? 50) : 0,
       row.costInr,
       100,
       status,
-      `${prefix}_user`,
+      rowUserTag,
       prefix,
       createdAt,
     ]);
@@ -100,7 +119,8 @@ export async function seedDashboardFixtures(
 }
 
 /**
- * Delete all S11 fixture rows whose feature_tag starts with the given prefix.
+ * Delete all dashboard fixture rows whose feature_tag starts with the given
+ * prefix (S11 and S12).
  */
 export async function cleanupDashboardFixtures(sql, prefix) {
   if (!prefix) {

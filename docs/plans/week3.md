@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** DB-01 (dashboard: KPIs, spend over time, spend by team, top users, cost by model) · GW-03 (per-key rate limit, 429) · GW-04 (team monthly budget, 402) · RB-01 (team_lead sees only their team) · GW-07 (streaming, weekend)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev` (squash). At the end of the week: promote `dev → main → qa → uat → prod` with merge commits. Only `dev` is deployed (https://tollgate-chi-ecru.vercel.app).
-> **Status:** S11 implemented (branch `feature/db-01-dashboard-kpis`, PR pending into `dev`); S12 next. Update this file's checklist as slices merge.
+> **Status:** S11 merged into `dev` (PR #30); S12 implemented on `feature/db-01-dashboard-breakdowns` (PR pending into `dev`); S13 next. Update this file's checklist as slices merge.
 
 ---
 
@@ -27,7 +27,7 @@ By the end of Week 3:
 | Teams / keys | Teams with `monthly_budget_inr numeric(12,2)`; hashed `gw_live_` keys with `rpm_limit` (default 60, **not enforced yet**) |
 | Gateway | Key check (401) → body → model lookup (GW-05) → forward; ownership on every log row |
 | /logs | Org-scoped, Team column, filters, pagination |
-| Demo data | "Acme Corp (demo)" in DEV: 12,562 rows, 4 teams; Platform ~113% of budget, Search ~84% |
+| Demo data | Four DEV demo orgs (2026-12-29 seed, verified 2026-12-30): Acme 12,174 rows / MTD ₹7,840.88 (Platform 111.27%, Search 87.03%, Support Bot 55.82%, Data Science 39.74%), Nimbus 6,131 / ₹8,338.84 (Clinical Notes 110.24%), Kirana 8,060 / ₹3,657.98 (Catalog 110.54%), Orbit 5,025 / ₹9,300.63 (Risk 109.62%) |
 | Deploy | `dev` → Vercel (sin1) with the DEV Neon database; Clerk sign-ups **Restricted** |
 
 ---
@@ -218,14 +218,14 @@ flowchart LR
 - **Needs approval:** installing **Recharts** (+ the shadcn `chart` component).
 - **Done when:** the demo account sees ~₹2,034 month-to-date and a 30-day chart with weekday peaks; a new org sees the empty state; totals match a direct SQL check.
 
-### S12 — Dashboard: spend by team, top users, cost by model · `feature/db-01-dashboard-breakdowns`
+### S12 — Dashboard: spend by team, top users, cost by model · `feature/db-01-dashboard-breakdowns` — implemented 2026-12-30
 
 - **Delivers:** on `/dashboard`:
-  - **Spend by team vs budget:** horizontal bars with the budget marked; % used; over-budget teams highlighted (Platform at ~113% in the demo).
+  - **Spend by team vs budget:** horizontal CSS bars with the budget marked; % used; over-budget teams highlighted with a Badge and overflow text (measured demo: Acme Platform 111.27%, Nimbus Clinical Notes 110.24%, Kirana Catalog 110.54%, Orbit Risk 109.62%; each org has one over-budget team in the current seed).
   - **Top users:** table of the top 10 `user_tag`s by spend (requests, spend, share %).
-  - **Cost by model:** spend and requests per `provider/model`.
-- **Rules:** same date range and org scoping as S11; budget bars always use the **IST calendar month** (budgets are monthly), labelled clearly.
-- **Done when:** demo numbers match SQL checks; teams sorted by spend; over-budget team visually distinct; works on mobile (stacked layout).
+  - **Cost by model:** spend and requests per `provider/model` (NULL-model rows excluded).
+- **Rules:** same date range and org scoping as S11 for top users and cost by model; budget bars always use the **IST calendar month** (budgets are monthly), labelled clearly. `"No team"` appears only for untagged-team spend; NULL/blank user tags merge into `(untagged)`; empty sections have short empty states.
+- **Done when:** demo numbers match SQL checks; teams sorted by spend; over-budget team visually distinct; works on mobile (stacked layout). Verified 2026-12-30: 4 demo owners desktop + Pixel 5 matched SQL, 0 overflow, over-budget badges on all four orgs; `test:dashboard` 13/13, `test:dashboard-range` 8/8, E2E 24/24.
 
 ### S13 — Rate limiting (GW-03) + key cache · `feature/gw-03-rate-limit`
 
@@ -318,7 +318,7 @@ All existing suites stay green; counts reported against baselines every slice.
 ## 11. Week 3 definition of done
 
 - [x] S11: `/dashboard` with KPI cards and a 30-day spend chart, org-scoped
-- [ ] S12: spend by team vs budget, top users, cost by model
+- [x] S12: spend by team vs budget, top users, cost by model
 - [ ] S13: per-key rate limit → 429; key cache with instant revoke; fail open on Redis outage
 - [ ] S14: team monthly budget → 402; Redis counter rebuilt from Postgres; fail open on Redis outage
 - [ ] S15: team_lead sees only their team everywhere; owner unchanged; demo team_lead account

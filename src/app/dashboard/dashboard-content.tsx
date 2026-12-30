@@ -5,13 +5,24 @@ import { Button } from "@/components/ui/button";
 import {
   getDailySpend,
   getDashboardKpis,
+  getModelBreakdown,
+  getTeamBudgetBreakdown,
+  getTopUsers,
   parseDashboardRange,
   type DashboardKpis,
   type DashboardDailySpendPoint,
+  type ModelBreakdownRow,
+  type TeamBudgetBreakdownRow,
+  type TopUserRow,
 } from "@/lib/db/dashboard";
 import { describeDbError } from "@/lib/db/errors";
 import { DASHBOARD_EMPTY_MESSAGE } from "@/lib/dashboard/format";
 import { dashboardRangeDays } from "@/lib/dashboard/range";
+import {
+  ModelBreakdownSection,
+  TeamBudgetSection,
+  TopUsersSection,
+} from "./breakdowns";
 import { KpiCards } from "./kpi-cards";
 import { DashboardRangeControl } from "./range-control";
 import { SpendChart } from "./spend-chart";
@@ -80,12 +91,20 @@ export async function DashboardContent({
 
   let kpis: DashboardKpis | null = null;
   let dailySpend: DashboardDailySpendPoint[] | null = null;
+  let teamBreakdown: TeamBudgetBreakdownRow[] | null = null;
+  let topUsers: TopUserRow[] | null = null;
+  let modelBreakdown: ModelBreakdownRow[] | null = null;
+  const now = new Date();
 
   try {
-    [kpis, dailySpend] = await Promise.all([
-      getDashboardKpis(orgId, range),
-      getDailySpend(orgId, range),
-    ]);
+    [kpis, dailySpend, teamBreakdown, topUsers, modelBreakdown] =
+      await Promise.all([
+        getDashboardKpis(orgId, range, now),
+        getDailySpend(orgId, range, now),
+        getTeamBudgetBreakdown(orgId, now),
+        getTopUsers(orgId, range, now),
+        getModelBreakdown(orgId, range, now),
+      ]);
   } catch (error) {
     // Let Next.js handle redirects and framework render signals.
     unstable_rethrow(error);
@@ -96,7 +115,13 @@ export async function DashboardContent({
     return <ErrorState />;
   }
 
-  if (!kpis || !dailySpend) {
+  if (
+    !kpis ||
+    !dailySpend ||
+    !teamBreakdown ||
+    !topUsers ||
+    !modelBreakdown
+  ) {
     return <ErrorState />;
   }
 
@@ -131,6 +156,10 @@ export async function DashboardContent({
           </section>
         </>
       )}
+
+      <TeamBudgetSection rows={teamBreakdown} />
+      <TopUsersSection rows={topUsers} days={days} />
+      <ModelBreakdownSection rows={modelBreakdown} days={days} />
     </div>
   );
 }

@@ -333,3 +333,298 @@ export async function getDailySpend(
     requests: toCount(row.requests),
   }));
 }
+
+export type TeamBudgetBreakdownRow = {
+  /** Null for the "No team" row (request_logs with team_id NULL). */
+  teamId: string | null;
+  name: string;
+  /** IST month-to-date SUM(cost_inr) as an exact 6-decimal string. */
+  spendInr: string;
+  /** Monthly budget as an exact 2-decimal string, or null when unset. */
+  budgetInr: string | null;
+  /** Spend / budget * 100 as an exact 2-decimal percent string, or null. */
+  percentUsed: string | null;
+  /** True only when the team has a budget and spend is strictly above it. */
+  overBudget: boolean;
+};
+
+export type TopUserRow = {
+  /** Null for the merged NULL/blank user_tag group ("(untagged)"). */
+  userTag: string | null;
+  requests: number;
+  /** Range SUM(cost_inr) as an exact 6-decimal string. */
+  spendInr: string;
+  /** Spend / range total * 100 as an exact 2-decimal string ("0.00" if total 0). */
+  sharePercent: string;
+};
+
+export type ModelBreakdownRow = {
+  provider: string | null;
+  model: string;
+  requests: number;
+  /** Range SUM(cost_inr) as an exact 6-decimal string. */
+  spendInr: string;
+  /** Spend / range total * 100 as an exact 2-decimal string ("0.00" if total 0). */
+  sharePercent: string;
+};
+
+type TeamBudgetRowRaw = {
+  team_id: string | null;
+  name: string | null;
+  spend_inr: string | null;
+  budget_inr: string | null;
+  percent_used: string | null;
+  over_budget: boolean | null;
+};
+
+type TopUserRowRaw = {
+  user_tag: string | null;
+  requests: number | string | null;
+  spend_inr: string | null;
+  share_percent: string | null;
+};
+
+type ModelBreakdownRowRaw = {
+  provider: string | null;
+  model: string | null;
+  requests: number | string | null;
+  spend_inr: string | null;
+  share_percent: string | null;
+};
+
+/**
+ * Spend by team against budget for the IST calendar month to date, regardless
+ * of the selected dashboard range. Always includes every org team (including
+ * zero spend), plus one "No team" row when untagged-team spend is above zero.
+ * Sorted by spend desc, then name.
+ */
+export async function getTeamBudgetBreakdown(
+  orgId: string,
+  now: Date = new Date(),
+): Promise<TeamBudgetBreakdownRow[] | null> {
+  const db = getDb();
+
+  if (!db) {
+    return null;
+  }
+
+  const monthStart = getDashboardPeriods(
+    "30d",
+    now,
+  ).monthToDate.start.toISOString();
+  const nowIso = now.toISOString();
+
+  const result = await withDbRetry(async () =>
+    db.execute(sql`
+      with mtd as (
+        select
+          team_id,
+          coalesce(sum(cost_inr), 0)::numeric as spend
+        from public.request_logs
+        where org_id = ${orgId}
+          and created_at >= ${monthStart}::timestamptz
+          and created_at < ${nowIso}::timestamptz
+        group by team_id
+      ),
+      teams_agg as (
+        select
+          t.id::text as team_id,
+          t.name as name,
+          coalesce(m.spend, 0)::numeric as spend,
+          t.monthly_budget_inr as budget
+        from public.teams t
+        left join mtd m on m.team_id = t.id
+        where t.org_id = ${orgId}
+      ),
+      combined as (
+        select team_id, name, spend, budget
+        from teams_agg
+        union all
+        select
+          null::text as team_id,
+          'No team'::text as name,
+          spend,
+          null::numeric as budget
+        from mtd
+        where team_id is null
+          and spend > 0
+      )
+      select
+        team_id,
+        name,
+        round(spend, 6)::text as spend_inr,
+        round(budget, 2)::text as budget_inr,
+        case
+          when budget is not null and budget > 0 then
+            round(spend / budget * 100, 2)::text
+          else null
+        end as percent_used,
+        case
+          when budget is not null and spend > budget then true
+          else false
+        end as over_budget
+      from combined
+      order by spend desc, name asc
+    `),
+  );
+
+  const rows = result.rows as unknown as TeamBudgetRowRaw[];
+
+  return rows.map((row) => ({
+    teamId: row.team_id === null || row.team_id === undefined ? null : String(row.team_id),
+    name: String(row.name ?? ""),
+    spendInr: String(row.spend_inr ?? "0.000000"),
+    budgetInr:
+      row.budget_inr === null || row.budget_inr === undefined
+        ? null
+        : String(row.budget_inr),
+    percentUsed:
+      row.percent_used === null || row.percent_used === undefined
+        ? null
+        : String(row.percent_used),
+    overBudget: Boolean(row.over_budget),
+  }));
+}
+
+/**
+ * Top 10 user tags by spend for the selected range. NULL and blank user_tag
+ * values are grouped together into one `userTag: null` row. Ties sort by
+ * requests desc, then user_tag asc (nulls last).
+ */
+export async function getTopUsers(
+  orgId: string,
+  range: DashboardRange,
+  now: Date = new Date(),
+): Promise<TopUserRow[] | null> {
+  const db = getDb();
+
+  if (!db) {
+    return null;
+  }
+
+  const periods = getDashboardPeriods(range, now);
+  const start = periods.current.start.toISOString();
+  const end = periods.current.endExclusive.toISOString();
+
+  const result = await withDbRetry(async () =>
+    db.execute(sql`
+      with scoped as (
+        select nullif(btrim(user_tag), '') as user_tag, cost_inr
+        from public.request_logs
+        where org_id = ${orgId}
+          and created_at >= ${start}::timestamptz
+          and created_at < ${end}::timestamptz
+      ),
+      total as (
+        select coalesce(sum(cost_inr), 0)::numeric as total_spend
+        from scoped
+      ),
+      grouped as (
+        select
+          user_tag,
+          count(*)::int as requests,
+          coalesce(sum(cost_inr), 0)::numeric as spend
+        from scoped
+        group by user_tag
+      )
+      select
+        g.user_tag as user_tag,
+        g.requests,
+        round(g.spend, 6)::text as spend_inr,
+        case
+          when t.total_spend > 0 then
+            round(g.spend / t.total_spend * 100, 2)::text
+          else '0.00'
+        end as share_percent
+      from grouped g
+      cross join total t
+      order by g.spend desc, g.requests desc, g.user_tag asc nulls last
+      limit 10
+    `),
+  );
+
+  const rows = result.rows as unknown as TopUserRowRaw[];
+
+  return rows.map((row) => ({
+    userTag:
+      row.user_tag === null || row.user_tag === undefined
+        ? null
+        : String(row.user_tag),
+    requests: toCount(row.requests),
+    spendInr: String(row.spend_inr ?? "0.000000"),
+    sharePercent: String(row.share_percent ?? "0.00"),
+  }));
+}
+
+/**
+ * Spend by provider + model for the selected range. Rows with a NULL model are
+ * excluded; share percentages use the selected range's total spend across all
+ * org rows (including excluded NULL-model rows).
+ */
+export async function getModelBreakdown(
+  orgId: string,
+  range: DashboardRange,
+  now: Date = new Date(),
+): Promise<ModelBreakdownRow[] | null> {
+  const db = getDb();
+
+  if (!db) {
+    return null;
+  }
+
+  const periods = getDashboardPeriods(range, now);
+  const start = periods.current.start.toISOString();
+  const end = periods.current.endExclusive.toISOString();
+
+  const result = await withDbRetry(async () =>
+    db.execute(sql`
+      with scoped as (
+        select provider, model, cost_inr
+        from public.request_logs
+        where org_id = ${orgId}
+          and created_at >= ${start}::timestamptz
+          and created_at < ${end}::timestamptz
+      ),
+      total as (
+        select coalesce(sum(cost_inr), 0)::numeric as total_spend
+        from scoped
+      ),
+      grouped as (
+        select
+          provider,
+          model,
+          count(*)::int as requests,
+          coalesce(sum(cost_inr), 0)::numeric as spend
+        from scoped
+        where model is not null
+        group by provider, model
+      )
+      select
+        g.provider as provider,
+        g.model as model,
+        g.requests,
+        round(g.spend, 6)::text as spend_inr,
+        case
+          when t.total_spend > 0 then
+            round(g.spend / t.total_spend * 100, 2)::text
+          else '0.00'
+        end as share_percent
+      from grouped g
+      cross join total t
+      order by g.spend desc, g.provider asc nulls last, g.model asc
+    `),
+  );
+
+  const rows = result.rows as unknown as ModelBreakdownRowRaw[];
+
+  return rows.map((row) => ({
+    provider:
+      row.provider === null || row.provider === undefined
+        ? null
+        : String(row.provider),
+    model: String(row.model ?? ""),
+    requests: toCount(row.requests),
+    spendInr: String(row.spend_inr ?? "0.000000"),
+    sharePercent: String(row.share_percent ?? "0.00"),
+  }));
+}

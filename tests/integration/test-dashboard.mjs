@@ -8,6 +8,7 @@ import {
   cleanupDashboardFixtures,
   seedDashboardFixtures,
   TEST_S11_PREFIX,
+  TEST_S12_PREFIX,
 } from "../helpers/dashboard-fixtures.mjs";
 import {
   assertNoSecrets,
@@ -62,6 +63,7 @@ registerHooks({
 
 const FIXED_NOW = new Date("2026-12-29T12:00:00+05:30");
 const FIXTURE_RUN_PREFIX = `${TEST_S11_PREFIX}${runId}_`;
+const S12_FIXTURE_RUN_PREFIX = `${TEST_S12_PREFIX}${runId}_`;
 
 const inrFormatter = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -75,20 +77,20 @@ function formatInr(value) {
   return inrFormatter.format(Number(value));
 }
 
-async function createTestOrg(label) {
-  const clerkUserId = `${TEST_S11_PREFIX}${runId}-${label}`;
+async function createTestOrg(label, prefix = TEST_S11_PREFIX) {
+  const clerkUserId = `${prefix}${runId}-${label}`;
   const userRows = await sql.query(
     `insert into public.users (clerk_user_id, email, name)
      values ($1, $2, $3)
      returning id`,
-    [clerkUserId, `${clerkUserId}@example.test`, `S11 ${label}`],
+    [clerkUserId, `${clerkUserId}@example.test`, `S12 ${label}`],
   );
   const userId = Number(userRows[0].id);
   const orgRows = await sql.query(
     `insert into public.orgs (name, plan, created_by, updated_by)
      values ($1, 'free', $2, $2)
      returning id`,
-    [`${TEST_S11_PREFIX}org_${runId}_${label}`, userId],
+    [`${prefix}org_${runId}_${label}`, userId],
   );
 
   return { clerkUserId, userId, orgId: orgRows[0].id };
@@ -184,6 +186,141 @@ async function sqlDailySpend(orgId, fromDate, toDate, start, endExclusive) {
   );
 }
 
+async function sqlTeamBreakdown(orgId, start, endExclusive) {
+  const rows = await sql.query(
+    `with team_rows as (
+       select t.id::text as team_id, t.name,
+              t.monthly_budget_inr as budget,
+              coalesce((
+                select sum(r.cost_inr)
+                  from public.request_logs r
+                 where r.org_id = $1
+                   and r.team_id = t.id
+                   and r.created_at >= $2
+                   and r.created_at < $3
+              ), 0)::numeric as spend
+         from public.teams t
+        where t.org_id = $1
+     ),
+     null_team as (
+       select coalesce(sum(r.cost_inr), 0)::numeric as spend
+         from public.request_logs r
+        where r.org_id = $1
+          and r.team_id is null
+          and r.created_at >= $2
+          and r.created_at < $3
+     ),
+     combined as (
+       select team_id, name, spend, budget from team_rows
+       union all
+       select null::text as team_id, 'No team'::text as name, spend,
+              null::numeric as budget
+         from null_team
+        where spend > 0
+     )
+     select team_id, name,
+            round(spend, 6)::text as spend_inr,
+            round(budget, 2)::text as budget_inr,
+            case
+              when budget is not null and budget > 0
+              then round(spend / budget * 100, 2)::text
+              else null
+            end as percent_used,
+            (budget is not null and spend > budget) as over_budget
+       from combined
+      order by spend desc, name asc`,
+    [orgId, start.toISOString(), endExclusive.toISOString()],
+  );
+
+  return rows.map((row) => ({
+    teamId: row.team_id,
+    name: row.name,
+    spendInr: row.spend_inr,
+    budgetInr: row.budget_inr,
+    percentUsed: row.percent_used,
+    overBudget: row.over_budget,
+  }));
+}
+
+async function sqlTopUsers(orgId, start, endExclusive) {
+  const rows = await sql.query(
+    `with scoped as (
+       select nullif(btrim(user_tag), '') as user_tag, cost_inr
+         from public.request_logs
+        where org_id = $1
+          and created_at >= $2
+          and created_at < $3
+     )
+     select user_tag,
+            count(*)::int as requests,
+            round(sum(cost_inr), 6)::text as spend_inr,
+            case
+              when sum(sum(cost_inr)) over () > 0 then
+                round(
+                  sum(cost_inr) / sum(sum(cost_inr)) over () * 100,
+                  2
+                )::text
+              else '0.00'
+            end as share_percent
+       from scoped
+      group by user_tag
+      order by sum(cost_inr) desc, count(*) desc, user_tag asc nulls last
+      limit 10`,
+    [orgId, start.toISOString(), endExclusive.toISOString()],
+  );
+
+  return rows.map((row) => ({
+    userTag: row.user_tag,
+    requests: row.requests,
+    spendInr: row.spend_inr,
+    sharePercent: row.share_percent,
+  }));
+}
+
+async function sqlModelBreakdown(orgId, start, endExclusive) {
+  const rows = await sql.query(
+    `with scoped as (
+       select provider, model, cost_inr
+         from public.request_logs
+        where org_id = $1
+          and created_at >= $2
+          and created_at < $3
+     ),
+     total as (
+       select coalesce(sum(cost_inr), 0)::numeric as total_spend
+         from scoped
+     ),
+     grouped as (
+       select provider, model, count(*)::int as requests,
+              coalesce(sum(cost_inr), 0)::numeric as spend
+         from scoped
+        where model is not null
+        group by provider, model
+     )
+     select g.provider,
+            g.model,
+            g.requests,
+            round(g.spend, 6)::text as spend_inr,
+            case
+              when t.total_spend > 0 then
+                round(g.spend / t.total_spend * 100, 2)::text
+              else '0.00'
+            end as share_percent
+       from grouped g
+       cross join total t
+      order by g.spend desc, g.provider asc nulls last, g.model asc`,
+    [orgId, start.toISOString(), endExclusive.toISOString()],
+  );
+
+  return rows.map((row) => ({
+    provider: row.provider,
+    model: row.model,
+    requests: row.requests,
+    spendInr: row.spend_inr,
+    sharePercent: row.share_percent,
+  }));
+}
+
 async function sqlBudget(orgId, start, endExclusive) {
   const rows = await sql.query(
     `with mtd as (
@@ -221,6 +358,9 @@ describe(
     let dashboardModule;
     let orgA;
     let orgB;
+    let s12OrgA;
+    let s12OrgB;
+    let s12PageTeamId;
     let e2eOwner;
     let pageFixturePrefix;
 
@@ -300,6 +440,255 @@ describe(
         ],
       });
 
+      // S12 fixture orgs: team budgets, top users and model breakdowns.
+      s12OrgA = await createTestOrg("s12_a", TEST_S12_PREFIX);
+      s12OrgB = await createTestOrg("s12_b", TEST_S12_PREFIX);
+
+      const s12OverTeam = await insertTeam(
+        s12OrgA.orgId,
+        s12OrgA.userId,
+        `${TEST_S12_PREFIX}over`,
+        "50.00",
+      );
+      const s12UnderTeam = await insertTeam(
+        s12OrgA.orgId,
+        s12OrgA.userId,
+        `${TEST_S12_PREFIX}under`,
+        "1000.00",
+      );
+      const s12NoBudgetTeam = await insertTeam(
+        s12OrgA.orgId,
+        s12OrgA.userId,
+        `${TEST_S12_PREFIX}nobudget`,
+        null,
+      );
+      await insertTeam(
+        s12OrgA.orgId,
+        s12OrgA.userId,
+        `${TEST_S12_PREFIX}zero_a`,
+        "80.00",
+      );
+      await insertTeam(
+        s12OrgA.orgId,
+        s12OrgA.userId,
+        `${TEST_S12_PREFIX}zero_b`,
+        null,
+      );
+
+      await seedDashboardFixtures(sql, {
+        orgId: s12OrgA.orgId,
+        fixtureRunId: runId,
+        label: "s12_a",
+        featureTagPrefix: TEST_S12_PREFIX,
+        rows: [
+          {
+            teamId: s12OverTeam,
+            createdAt: "2026-12-29T10:00:00+05:30",
+            costInr: "60.000000",
+            status: 200,
+            userTag: "s12_alice",
+            model: "gpt-oss-20b",
+            provider: "groq",
+          },
+          {
+            teamId: s12OverTeam,
+            createdAt: "2026-12-28T10:00:00+05:30",
+            costInr: "15.000000",
+            status: 200,
+            userTag: "s12_alice",
+            model: "gpt-4o",
+            provider: "openai",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-27T10:00:00+05:30",
+            costInr: "100.000000",
+            status: 200,
+            userTag: "s12_bob",
+            model: "gpt-oss-20b",
+            provider: "groq",
+          },
+          {
+            teamId: s12NoBudgetTeam,
+            createdAt: "2026-12-26T10:00:00+05:30",
+            costInr: "10.000000",
+            status: 200,
+            userTag: "s12_carol",
+            model: "gpt-oss-20b",
+            provider: "groq",
+          },
+          {
+            createdAt: "2026-12-29T11:00:00+05:30",
+            costInr: "8.000000",
+            status: 401,
+            userTag: null,
+            model: null,
+            provider: null,
+            teamId: null,
+          },
+          {
+            createdAt: "2026-12-29T11:30:00+05:30",
+            costInr: "12.000000",
+            status: 200,
+            userTag: "   ",
+            model: "gemini-3-flash-preview",
+            provider: "gemini",
+            teamId: null,
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-24T10:00:00+05:30",
+            costInr: "15.000000",
+            status: 200,
+            userTag: "s12_tie_multi",
+            model: "gpt-oss-20b",
+            provider: "groq",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-24T11:00:00+05:30",
+            costInr: "15.000000",
+            status: 200,
+            userTag: "s12_tie_multi",
+            model: "gpt-oss-20b",
+            provider: "groq",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-25T10:00:00+05:30",
+            costInr: "30.000000",
+            status: 200,
+            userTag: "s12_tie_a",
+            model: "gpt-4o",
+            provider: "openai",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-25T11:00:00+05:30",
+            costInr: "30.000000",
+            status: 200,
+            userTag: "s12_tie_b",
+            model: "gpt-4o",
+            provider: "openai",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-25T12:00:00+05:30",
+            costInr: "5.000000",
+            status: 200,
+            userTag: "s12_d",
+            model: "gemini-3-flash-preview",
+            provider: "gemini",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-24T12:00:00+05:30",
+            costInr: "4.000000",
+            status: 200,
+            userTag: "s12_e",
+            model: "gpt-oss-120b",
+            provider: "groq",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-24T13:00:00+05:30",
+            costInr: "3.000000",
+            status: 200,
+            userTag: "s12_f",
+            model: "gpt-oss-120b",
+            provider: "groq",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-24T14:00:00+05:30",
+            costInr: "2.000000",
+            status: 200,
+            userTag: "s12_g",
+            model: "gpt-oss-120b",
+            provider: "groq",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-24T15:00:00+05:30",
+            costInr: "1.000000",
+            status: 200,
+            userTag: "s12_h",
+            model: "gpt-oss-120b",
+            provider: "groq",
+          },
+          {
+            teamId: s12UnderTeam,
+            createdAt: "2026-12-24T16:00:00+05:30",
+            costInr: "0.500000",
+            status: 200,
+            userTag: "s12_i",
+            model: "gpt-oss-120b",
+            provider: "groq",
+          },
+          {
+            teamId: s12NoBudgetTeam,
+            createdAt: "2026-12-01T00:00:00+05:30",
+            costInr: "1.000000",
+            status: 200,
+            userTag: "s12_month_start",
+            model: "gpt-oss-20b",
+            provider: "groq",
+          },
+          {
+            teamId: s12OverTeam,
+            createdAt: "2026-11-30T23:59:00+05:30",
+            costInr: "999.000000",
+            status: 200,
+            userTag: "s12_boundary",
+            model: "gpt-oss-20b",
+            provider: "groq",
+          },
+        ],
+      });
+
+      const s12OrgBTeam = await insertTeam(
+        s12OrgB.orgId,
+        s12OrgB.userId,
+        `${TEST_S12_PREFIX}org_b_team`,
+        "2000.00",
+      );
+
+      await seedDashboardFixtures(sql, {
+        orgId: s12OrgB.orgId,
+        fixtureRunId: runId,
+        label: "s12_b",
+        featureTagPrefix: TEST_S12_PREFIX,
+        rows: [
+          {
+            teamId: s12OrgBTeam,
+            createdAt: "2026-12-29T10:00:00+05:30",
+            costInr: "1000.000000",
+            status: 200,
+            userTag: "s12_org_b_user",
+            model: "org_b_model",
+            provider: "orgb",
+          },
+          {
+            teamId: null,
+            createdAt: "2026-12-29T10:30:00+05:30",
+            costInr: "0.000000",
+            status: 401,
+            userTag: null,
+            model: null,
+            provider: null,
+          },
+          {
+            teamId: null,
+            createdAt: "2026-12-23T12:00:00+05:30",
+            costInr: "0.000000",
+            status: 200,
+            userTag: "s12_zero_only_user",
+            model: "orgb_zero_model",
+            provider: "orgb",
+          },
+        ],
+      });
+
       server = await startNextServer();
       e2eOwner = await getE2eOwnerOrg(server);
 
@@ -327,15 +716,50 @@ describe(
         ],
       });
       pageFixturePrefix = seeded.prefix;
+
+      s12PageTeamId = await insertTeam(
+        e2eOwner.orgId,
+        e2eOwner.userId,
+        `${TEST_S12_PREFIX}page_${runId}`,
+        "100000.00",
+      );
+      await seedDashboardFixtures(sql, {
+        orgId: e2eOwner.orgId,
+        fixtureRunId: runId,
+        label: "page",
+        featureTagPrefix: TEST_S12_PREFIX,
+        rows: [
+          {
+            teamId: s12PageTeamId,
+            createdAt: new Date(realNow.getTime() - 60 * 1000),
+            costInr: "50000.000000",
+            status: 200,
+            userTag: `${TEST_S12_PREFIX}${runId}_page_user`,
+            model: "s12_page_model",
+            provider: "test_s12",
+          },
+        ],
+      });
     });
 
     after(async () => {
       await server?.stop();
       try {
-        await cleanupDashboardFixtures(sql, FIXTURE_RUN_PREFIX);
+        try {
+          await cleanupDashboardFixtures(sql, FIXTURE_RUN_PREFIX);
+        } finally {
+          await cleanupDashboardFixtures(sql, S12_FIXTURE_RUN_PREFIX);
+        }
       } finally {
+        if (s12PageTeamId) {
+          await sql.query("delete from public.teams where id = $1", [
+            s12PageTeamId,
+          ]);
+        }
         await cleanupTestOrg(orgA);
         await cleanupTestOrg(orgB);
+        await cleanupTestOrg(s12OrgA);
+        await cleanupTestOrg(s12OrgB);
       }
     });
 
@@ -382,11 +806,11 @@ describe(
       assert.equal(kpis.current.errorRate, "0.333333");
       assert.equal(kpis.current.avgCostPerSuccessfulRequestInr, "7.375000");
 
-      assert.equal(kpis.previous.spendInr, "3.000000");
-      assert.equal(kpis.previous.requests, 2);
-      assert.equal(kpis.previous.successfulRequests, 1);
-      assert.equal(kpis.previous.errorRate, "0.500000");
-      assert.equal(kpis.previous.avgCostPerSuccessfulRequestInr, "2.000000");
+      assert.equal(kpis.previous.spendInr, "1.000000");
+      assert.equal(kpis.previous.requests, 1);
+      assert.equal(kpis.previous.successfulRequests, 0);
+      assert.equal(kpis.previous.errorRate, "1.000000");
+      assert.equal(kpis.previous.avgCostPerSuccessfulRequestInr, null);
     });
 
     it("S11: daily series is zero-filled, has one entry per IST day and buckets boundaries correctly", async () => {
@@ -643,6 +1067,351 @@ describe(
       assertNoSecrets(range7.html);
 
       assert.ok(pageFixturePrefix, "expected page fixtures to be seeded");
+    });
+
+    it("S12: team budgets equal SQL, include ₹0 teams and null budgets, add No team only with spend and keep to the IST month", async () => {
+      const periods = dashboardModule.getDashboardPeriods("7d", FIXED_NOW);
+      const teams = await dashboardModule.getTeamBudgetBreakdown(
+        s12OrgA.orgId,
+        FIXED_NOW,
+      );
+      assert.ok(teams);
+
+      const expected = await sqlTeamBreakdown(
+        s12OrgA.orgId,
+        periods.monthToDate.start,
+        FIXED_NOW,
+      );
+      assert.deepEqual(teams, expected);
+
+      assert.deepEqual(
+        teams.map((row) => row.name),
+        [
+          `${TEST_S12_PREFIX}under`,
+          `${TEST_S12_PREFIX}over`,
+          "No team",
+          `${TEST_S12_PREFIX}nobudget`,
+          `${TEST_S12_PREFIX}zero_a`,
+          `${TEST_S12_PREFIX}zero_b`,
+        ],
+      );
+
+      const byName = new Map(teams.map((row) => [row.name, row]));
+
+      const over = byName.get(`${TEST_S12_PREFIX}over`);
+      assert.ok(over);
+      assert.ok(over.teamId);
+      assert.equal(over.spendInr, "75.000000");
+      assert.equal(over.budgetInr, "50.00");
+      assert.equal(over.percentUsed, "150.00");
+      assert.equal(over.overBudget, true);
+
+      const under = byName.get(`${TEST_S12_PREFIX}under`);
+      assert.ok(under);
+      assert.equal(under.spendInr, "205.500000");
+      assert.equal(under.budgetInr, "1000.00");
+      assert.equal(under.percentUsed, "20.55");
+      assert.equal(under.overBudget, false);
+
+      const noTeam = byName.get("No team");
+      assert.ok(noTeam);
+      assert.equal(noTeam.teamId, null);
+      assert.equal(noTeam.spendInr, "20.000000");
+      assert.equal(noTeam.budgetInr, null);
+      assert.equal(noTeam.percentUsed, null);
+      assert.equal(noTeam.overBudget, false);
+
+      const noBudget = byName.get(`${TEST_S12_PREFIX}nobudget`);
+      assert.ok(noBudget);
+      assert.equal(noBudget.spendInr, "11.000000");
+      assert.equal(noBudget.budgetInr, null);
+      assert.equal(noBudget.percentUsed, null);
+      assert.equal(noBudget.overBudget, false);
+
+      const zeroA = byName.get(`${TEST_S12_PREFIX}zero_a`);
+      assert.ok(zeroA);
+      assert.equal(zeroA.spendInr, "0.000000");
+      assert.equal(zeroA.budgetInr, "80.00");
+      assert.equal(zeroA.percentUsed, "0.00");
+      assert.equal(zeroA.overBudget, false);
+
+      const zeroB = byName.get(`${TEST_S12_PREFIX}zero_b`);
+      assert.ok(zeroB);
+      assert.equal(zeroB.spendInr, "0.000000");
+      assert.equal(zeroB.budgetInr, null);
+      assert.equal(zeroB.percentUsed, null);
+      assert.equal(zeroB.overBudget, false);
+
+      const teamsB = await dashboardModule.getTeamBudgetBreakdown(
+        s12OrgB.orgId,
+        FIXED_NOW,
+      );
+      assert.ok(teamsB);
+      assert.deepEqual(
+        teamsB.map((row) => row.name),
+        [`${TEST_S12_PREFIX}org_b_team`],
+      );
+      assert.equal(teamsB[0].spendInr, "1000.000000");
+      assert.equal(teamsB[0].budgetInr, "2000.00");
+      assert.equal(teamsB[0].percentUsed, "50.00");
+      assert.equal(teamsB[0].overBudget, false);
+      assert.equal(
+        teamsB.some((row) => row.name === "No team"),
+        false,
+      );
+    });
+
+    it("S12: top users keep the top 10, group untagged rows, rank ties and use range spend shares", async () => {
+      const periods = dashboardModule.getDashboardPeriods("7d", FIXED_NOW);
+      const users = await dashboardModule.getTopUsers(
+        s12OrgA.orgId,
+        "7d",
+        FIXED_NOW,
+      );
+      assert.ok(users);
+
+      const expected = await sqlTopUsers(
+        s12OrgA.orgId,
+        periods.current.start,
+        periods.current.endExclusive,
+      );
+      assert.deepEqual(users, expected);
+
+      assert.deepEqual(
+        users.map((row) => row.userTag),
+        [
+          "s12_bob",
+          "s12_alice",
+          "s12_tie_multi",
+          "s12_tie_a",
+          "s12_tie_b",
+          null,
+          "s12_carol",
+          "s12_d",
+          "s12_e",
+          "s12_f",
+        ],
+      );
+      assert.deepEqual(
+        users.map((row) => row.requests),
+        [1, 2, 2, 1, 1, 2, 1, 1, 1, 1],
+      );
+      assert.deepEqual(
+        users.map((row) => row.spendInr),
+        [
+          "100.000000",
+          "75.000000",
+          "30.000000",
+          "30.000000",
+          "30.000000",
+          "20.000000",
+          "10.000000",
+          "5.000000",
+          "4.000000",
+          "3.000000",
+        ],
+      );
+      assert.deepEqual(
+        users.map((row) => row.sharePercent),
+        [
+          "32.21",
+          "24.15",
+          "9.66",
+          "9.66",
+          "9.66",
+          "6.44",
+          "3.22",
+          "1.61",
+          "1.29",
+          "0.97",
+        ],
+      );
+
+      for (const excluded of ["s12_g", "s12_h", "s12_i"]) {
+        assert.equal(
+          users.some((row) => row.userTag === excluded),
+          false,
+          `${excluded} should be outside the top 10`,
+        );
+      }
+
+      const untagged = users.find((row) => row.userTag === null);
+      assert.ok(untagged);
+      assert.equal(untagged.requests, 2);
+      assert.equal(untagged.spendInr, "20.000000");
+
+      const zeroNow = new Date("2026-12-29T00:00:00+05:30");
+      const zeroUsers = await dashboardModule.getTopUsers(
+        s12OrgB.orgId,
+        "7d",
+        zeroNow,
+      );
+      assert.ok(zeroUsers);
+      assert.deepEqual(zeroUsers, [
+        {
+          userTag: "s12_zero_only_user",
+          requests: 1,
+          spendInr: "0.000000",
+          sharePercent: "0.00",
+        },
+      ]);
+    });
+
+    it("S12: model breakdown groups provider and model, excludes NULL models and uses range spend shares", async () => {
+      const periods = dashboardModule.getDashboardPeriods("7d", FIXED_NOW);
+      const models = await dashboardModule.getModelBreakdown(
+        s12OrgA.orgId,
+        "7d",
+        FIXED_NOW,
+      );
+      assert.ok(models);
+
+      const expected = await sqlModelBreakdown(
+        s12OrgA.orgId,
+        periods.current.start,
+        periods.current.endExclusive,
+      );
+      assert.deepEqual(models, expected);
+
+      assert.deepEqual(
+        models.map((row) => `${row.provider}/${row.model}`),
+        [
+          "groq/gpt-oss-20b",
+          "openai/gpt-4o",
+          "gemini/gemini-3-flash-preview",
+          "groq/gpt-oss-120b",
+        ],
+      );
+      assert.deepEqual(
+        models.map((row) => row.requests),
+        [5, 3, 2, 5],
+      );
+      assert.deepEqual(
+        models.map((row) => row.spendInr),
+        ["200.000000", "75.000000", "17.000000", "10.500000"],
+      );
+      assert.deepEqual(
+        models.map((row) => row.sharePercent),
+        ["64.41", "24.15", "5.48", "3.38"],
+      );
+      // The NULL-model row (₹8) is excluded from the groups but still part of
+      // the selected range's total spend denominator (₹310.50).
+      assert.equal(
+        models.reduce((sum, row) => sum + Number(row.spendInr), 0),
+        302.5,
+      );
+      assert.equal(
+        models.some((row) => row.model === null || row.model === ""),
+        false,
+      );
+
+      const zeroNow = new Date("2026-12-29T00:00:00+05:30");
+      const zeroModels = await dashboardModule.getModelBreakdown(
+        s12OrgB.orgId,
+        "7d",
+        zeroNow,
+      );
+      assert.ok(zeroModels);
+      assert.deepEqual(zeroModels, [
+        {
+          provider: "orgb",
+          model: "orgb_zero_model",
+          requests: 1,
+          spendInr: "0.000000",
+          sharePercent: "0.00",
+        },
+      ]);
+    });
+
+    it("S12: org isolation keeps other orgs' rows out of all three breakdowns", async () => {
+      const [teamsA, usersA, modelsA, teamsB, usersB, modelsB] =
+        await Promise.all([
+          dashboardModule.getTeamBudgetBreakdown(s12OrgA.orgId, FIXED_NOW),
+          dashboardModule.getTopUsers(s12OrgA.orgId, "7d", FIXED_NOW),
+          dashboardModule.getModelBreakdown(s12OrgA.orgId, "7d", FIXED_NOW),
+          dashboardModule.getTeamBudgetBreakdown(s12OrgB.orgId, FIXED_NOW),
+          dashboardModule.getTopUsers(s12OrgB.orgId, "7d", FIXED_NOW),
+          dashboardModule.getModelBreakdown(s12OrgB.orgId, "7d", FIXED_NOW),
+        ]);
+      assert.ok(teamsA && usersA && modelsA && teamsB && usersB && modelsB);
+
+      assert.equal(
+        teamsA.some((row) => row.name === `${TEST_S12_PREFIX}org_b_team`),
+        false,
+      );
+      assert.equal(
+        teamsB.some((row) => row.name === `${TEST_S12_PREFIX}over`),
+        false,
+      );
+
+      assert.equal(
+        usersA.some(
+          (row) =>
+            row.userTag === "s12_org_b_user" ||
+            row.userTag === "s12_zero_only_user",
+        ),
+        false,
+      );
+      assert.equal(
+        usersB.some(
+          (row) => row.userTag === "s12_alice" || row.userTag === "s12_bob",
+        ),
+        false,
+      );
+      assert.equal(
+        usersB.some((row) => row.userTag === "s12_org_b_user"),
+        true,
+      );
+
+      assert.equal(
+        modelsA.some((row) => row.provider === "orgb"),
+        false,
+      );
+      assert.equal(
+        modelsB.some((row) => row.provider !== "orgb"),
+        false,
+      );
+    });
+
+    it("S12: signed-in GET /dashboard shows the three breakdown headings and fixture values in HTML", async () => {
+      const result = await fetchDashboardPage(server);
+      assert.equal(result.status, 200);
+
+      assert.ok(result.html.includes("Team budgets — this month (IST)"));
+      assert.ok(result.html.includes("Top users"));
+      assert.ok(result.html.includes("Cost by model"));
+
+      const teamName = `${TEST_S12_PREFIX}page_${runId}`;
+      const pageUserTag = `${TEST_S12_PREFIX}${runId}_page_user`;
+      for (const value of [
+        teamName,
+        formatInr("50000.000000"),
+        formatInr("100000.00"),
+        "50.00%",
+        pageUserTag,
+        "test_s12/s12_page_model",
+        "Provider/model",
+      ]) {
+        assert.ok(
+          result.html.includes(value),
+          `expected dashboard HTML to include ${value}`,
+        );
+      }
+      assert.equal(
+        result.html.includes("Dashboard is temporarily unavailable"),
+        false,
+      );
+      assertNoSecrets(result.html);
+
+      const range7 = await fetchDashboardPage(server, "?range=7d");
+      assert.equal(range7.status, 200);
+      for (const value of [teamName, pageUserTag, "test_s12/s12_page_model"]) {
+        assert.ok(
+          range7.html.includes(value),
+          `expected ?range=7d HTML to include ${value}`,
+        );
+      }
+      assertNoSecrets(range7.html);
     });
 
     it("S11: signed-out GET /dashboard redirects to /sign-in", async () => {
