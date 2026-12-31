@@ -389,6 +389,8 @@ describe(
       server = await startNextServer({
         DATABASE_URL: " ",
         GROQ_CHAT_COMPLETIONS_URL: stub.url,
+        UPSTASH_REDIS_REST_URL: "",
+        UPSTASH_REDIS_REST_TOKEN: "",
       });
     });
 
@@ -439,6 +441,8 @@ describe(
       server = await startNextServer({
         DATABASE_URL: wrongPasswordDatabaseUrl(),
         GROQ_CHAT_COMPLETIONS_URL: stub.url,
+        UPSTASH_REDIS_REST_URL: "",
+        UPSTASH_REDIS_REST_TOKEN: "",
       });
     });
 

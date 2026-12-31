@@ -398,6 +398,7 @@ export async function postJson(baseUrl, payload, headers = {}, rawBody) {
   return {
     status: response.status,
     contentType: response.headers.get("content-type"),
+    headers: response.headers,
     text,
     json,
   };

@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** DB-01 (dashboard: KPIs, spend over time, spend by team, top users, cost by model) · GW-03 (per-key rate limit, 429) · GW-04 (team monthly budget, 402) · RB-01 (team_lead sees only their team) · GW-07 (streaming, weekend)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev` (squash). At the end of the week: promote `dev → main → qa → uat → prod` with merge commits. Only `dev` is deployed (https://tollgate-chi-ecru.vercel.app).
-> **Status:** S11 merged into `dev` (PR #30); S12 implemented on `feature/db-01-dashboard-breakdowns` (PR pending into `dev`); S13 next. Update this file's checklist as slices merge.
+> **Status:** S11 merged into `dev` (PR #30); S12 merged into `dev` (PR #31, `07e426e`); S13 implemented on `feature/gw-03-rate-limit` (PR pending into `dev`); S14 next. Update this file's checklist as slices merge.
 
 ---
 
@@ -227,12 +227,12 @@ flowchart LR
 - **Rules:** same date range and org scoping as S11 for top users and cost by model; budget bars always use the **IST calendar month** (budgets are monthly), labelled clearly. `"No team"` appears only for untagged-team spend; NULL/blank user tags merge into `(untagged)`; empty sections have short empty states.
 - **Done when:** demo numbers match SQL checks; teams sorted by spend; over-budget team visually distinct; works on mobile (stacked layout). Verified 2026-12-30: 4 demo owners desktop + Pixel 5 matched SQL, 0 overflow, over-budget badges on all four orgs; `test:dashboard` 13/13, `test:dashboard-range` 8/8, E2E 24/24.
 
-### S13 — Rate limiting (GW-03) + key cache · `feature/gw-03-rate-limit`
+### S13 — Rate limiting (GW-03) + key cache · `feature/gw-03-rate-limit` — implemented 2026-12-31
 
-- **Delivers:** Upstash Redis client (`src/lib/redis.ts`); per-key sliding-window limit using `api_keys.rpm_limit`; **429** in OpenAI's error shape with `code: "rate_limit_exceeded"` (the agent matches OpenAI's documented `type` for rate limits) and a `Retry-After` header; key lookup cache (60 s) with deletion on revoke.
-- **Rules:** check order key → rate limit → (budget) → body → model; 429s logged with ownership; Redis failures fail open with a safe `[gateway] rate limit unavailable (…)` log; tests use a dedicated key prefix per run and clean up.
-- **Needs approval:** `@upstash/redis` + `@upstash/ratelimit`; an Upstash database (free tier); env vars `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (local + Vercel).
-- **Done when:** a key with `rpm_limit = 3` gets its 4th request in a minute rejected with 429 and the provider stub isn't called; revoking a key takes effect on the very next request despite the cache; with Redis unreachable, requests still work and a safe log line appears.
+- **Delivers:** Upstash Redis client (`src/lib/redis.ts`) with lazy config (`UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`; unset → features off), `gw:` prefix (`GATEWAY_REDIS_PREFIX` test-only override), 500 ms timeout, 30 s circuit breaker and fixed safe failure categories; per-key 60 s sliding-window limit using `api_keys.rpm_limit` (default 60); **429** in OpenAI's error shape with `type: "requests"`, `code: "rate_limit_exceeded"`, `Retry-After` (whole seconds ≥1), `x-ratelimit-limit-requests` and `x-ratelimit-remaining-requests`; key lookup cache `gw:key:<sha256>` (60 s, value only `{ keyId, orgId, teamId, rpmLimit, revoked }`) with best-effort deletion on revoke.
+- **Rules:** check order key auth → rate limit → (budget, S14) → body → model → forward; 429s logged via `after()` with ownership, cost 0 and null model/provider; provider never called on 429; Redis failures/timeouts fail open with a safe `[gateway] rate limit unavailable (…)` log once per open period and no per-request timeout while the breaker is open; revoke updates Postgres first then deletes the cache entry (one retry; revoke still succeeds; a failed delete leaves at most the remaining 60 s TTL, and while Redis is down the gateway reads Postgres); tests use a dedicated key prefix per run and clean up.
+- **Needs approval:** `@upstash/redis` + `@upstash/ratelimit`; an Upstash database (free tier); env vars `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (local + Vercel; set in Vercel before demoing live rate limits).
+- **Done when:** a key with `rpm_limit = 3` gets its 4th request in a minute rejected with 429 and the provider stub isn't called; revoking a key takes effect on the very next request despite the cache; with Redis unreachable, requests still work and a safe log line appears. **Verified 2026-12-31:** `test:rate-limit` 13/13, `test:rate-limit-integration` 6/6 (real DEV Upstash + stub provider, 429 headers/log, independent limits, 60 s cache/no secrets, unknown not cached, revoke 401 + new key works, fail-open/breaker/single safe log, env-unset), manual rpm_limit 3 key gave 200/200/200/429 with Retry-After 24 then 401 after revoke. No schema change.
 
 ### S14 — Budget guard (GW-04) · `feature/gw-04-budget-guard`
 
@@ -319,7 +319,7 @@ All existing suites stay green; counts reported against baselines every slice.
 
 - [x] S11: `/dashboard` with KPI cards and a 30-day spend chart, org-scoped
 - [x] S12: spend by team vs budget, top users, cost by model
-- [ ] S13: per-key rate limit → 429; key cache with instant revoke; fail open on Redis outage
+- [x] S13: per-key rate limit → 429; key cache with instant revoke; fail open on Redis outage
 - [ ] S14: team monthly budget → 402; Redis counter rebuilt from Postgres; fail open on Redis outage
 - [ ] S15: team_lead sees only their team everywhere; owner unchanged; demo team_lead account
 - [ ] Weekend: streaming responses with correct usage logging
@@ -334,3 +334,9 @@ All existing suites stay green; counts reported against baselines every slice.
 5. **Dashboard location:** `/dashboard`, with "Overview" renamed to "Dashboard" for signed-in users.
 6. **team_lead onboarding:** seed-only demo team_lead in v1 (you create `lead+clerk_test@example.com` in Clerk).
 7. **Clerk sign-ups after Week 3:** stay Restricted until Week 4 plan limits (proposed), or add an org-level daily cap.
+
+---
+
+## 13. Week 4 backlog
+
+- Admin dashboard banner when Redis/rate limiting is degraded (breaker open or Redis env unset), so operators can see when rate limits are failing open.
