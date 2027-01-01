@@ -517,6 +517,8 @@ describe(
     before(async () => {
       server = await startNextServer({
         DATABASE_URL: wrongPasswordDatabaseUrl(),
+        UPSTASH_REDIS_REST_URL: "",
+        UPSTASH_REDIS_REST_TOKEN: "",
       });
     });
 

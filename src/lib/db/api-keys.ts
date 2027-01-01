@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { withDbRetry } from "@/lib/db/errors";
 import { apiKeys, teams } from "@/lib/db/schema";
+import { deleteCachedApiKeyByHash } from "@/lib/gateway/key-cache";
 import { generateApiKey } from "@/lib/keys/generate";
 import type { CreateApiKeyInput } from "@/lib/keys/validation";
 
@@ -26,6 +27,7 @@ export type ApiKeyLookupRecord = {
   keyId: string;
   orgId: string | null;
   teamId: string | null;
+  rpmLimit: number | null;
   revoked: boolean;
 };
 
@@ -107,6 +109,7 @@ export async function findApiKeyByHash(
         id: apiKeys.id,
         orgId: apiKeys.orgId,
         teamId: apiKeys.teamId,
+        rpmLimit: apiKeys.rpmLimit,
         revokedAt: apiKeys.revokedAt,
       })
       .from(apiKeys)
@@ -123,6 +126,7 @@ export async function findApiKeyByHash(
     keyId: row.id,
     orgId: row.orgId,
     teamId: row.teamId,
+    rpmLimit: row.rpmLimit,
     revoked: row.revokedAt !== null,
   };
 }
@@ -238,6 +242,11 @@ export async function createApiKey(
  * Only the matching org's active key is updated (never deletes). Revoking an
  * already-revoked key is a no-op; a key from another org or an unknown id
  * throws ApiKeyNotFoundError.
+ *
+ * Postgres is updated first, then the gateway's 60 s key cache entry for the
+ * key's hash is deleted (the hash is read internally and never returned or
+ * logged). Cache deletion is best-effort: if Redis is down the revoke still
+ * succeeds and the 60 s TTL bounds how long a stale cache entry could live.
  */
 export async function revokeApiKey(
   orgId: string,
@@ -259,22 +268,31 @@ export async function revokeApiKey(
         isNull(apiKeys.revokedAt),
       ),
     )
-    .returning({ id: apiKeys.id });
+    .returning({ id: apiKeys.id, keyHash: apiKeys.keyHash });
 
-  if (updated.length > 0) {
+  const revokedRow = updated[0];
+  if (revokedRow) {
+    if (revokedRow.keyHash) {
+      await deleteCachedApiKeyByHash(revokedRow.keyHash);
+    }
     return;
   }
 
   const existing = await withDbRetry(async () =>
     db
-      .select({ id: apiKeys.id })
+      .select({ id: apiKeys.id, keyHash: apiKeys.keyHash })
       .from(apiKeys)
       .where(and(eq(apiKeys.id, keyId), eq(apiKeys.orgId, orgId)))
       .limit(1),
   );
 
-  if (existing.length === 0) {
+  const existingRow = existing[0];
+  if (!existingRow) {
     throw new ApiKeyNotFoundError();
   }
-  // Already revoked: no-op.
+  // Already revoked: no-op for Postgres, but still remove any cache entry so
+  // a repeat revoke cannot leave a stale cached record behind.
+  if (existingRow.keyHash) {
+    await deleteCachedApiKeyByHash(existingRow.keyHash);
+  }
 }

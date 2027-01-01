@@ -38,6 +38,8 @@
     "test:key-auth": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-key-auth.mjs",
     "test:seed-generator": "node --test tests/unit/test-seed-generator.mjs",
     "test:seed-demo": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-seed-demo.mjs",
+    "test:rate-limit": "node --test tests/unit/test-rate-limit.mjs",
+    "test:rate-limit-integration": "node --env-file=.env.local --test --test-concurrency=1 tests/integration/test-rate-limit.mjs",
     "seed:demo": "node --env-file=.env.local scripts/seed-demo.mjs",
     "seed:demo:write": "node --env-file=.env.local scripts/seed-demo.mjs --yes-dev",
     "seed:demo:clean": "node --env-file=.env.local scripts/seed-demo.mjs --clean --yes-dev"
@@ -45,6 +47,8 @@
   "dependencies": {
     "@clerk/nextjs": "^7.15.3",
     "@neondatabase/serverless": "^1.2.2",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "drizzle-orm": "^0.45.4",

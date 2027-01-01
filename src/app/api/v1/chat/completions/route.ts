@@ -1,19 +1,23 @@
 ﻿import { after } from "next/server";
-import {
-  findApiKeyByHash,
-  type ApiKeyLookupRecord,
-} from "@/lib/db/api-keys";
+import type { ApiKeyLookupRecord } from "@/lib/db/api-keys";
 import { describeDbError } from "@/lib/db/errors";
 import {
   findModel,
   listModelIds,
   type ModelRecord,
 } from "@/lib/db/models";
+import { findGatewayApiKeyByHash } from "@/lib/gateway/key-lookup";
 import { logRequest } from "@/lib/gateway/log";
 import {
   getProviderConfig,
   isConfiguredProvider,
 } from "@/lib/gateway/providers";
+import {
+  checkRateLimit,
+  RATE_LIMIT_ERROR_CODE,
+  RATE_LIMIT_ERROR_TYPE,
+  retryAfterSeconds,
+} from "@/lib/gateway/rate-limit";
 import { hashApiKey } from "@/lib/keys/generate";
 import { extractApiKey } from "@/lib/keys/parse";
 
@@ -100,6 +104,26 @@ export async function POST(request: Request) {
     );
   };
 
+  const rateLimitExceeded = (
+    limit: number,
+    remaining: number,
+    reset: number,
+  ): Response => {
+    const retryAfter = retryAfterSeconds(reset, Date.now());
+    scheduleLog({ status: 429, model: null, provider: null });
+    return errorResponse(
+      429,
+      RATE_LIMIT_ERROR_TYPE,
+      RATE_LIMIT_ERROR_CODE,
+      `Rate limit exceeded for this API key. Retry after ${retryAfter} seconds.`,
+      {
+        "Retry-After": String(retryAfter),
+        "x-ratelimit-limit-requests": String(limit),
+        "x-ratelimit-remaining-requests": String(Math.max(0, remaining)),
+      },
+    );
+  };
+
   const modelNotFound = async (requestedModel: string): Promise<Response> => {
     let validIds: string[];
 
@@ -129,7 +153,7 @@ export async function POST(request: Request) {
 
     let keyRecord: ApiKeyLookupRecord | null;
     try {
-      keyRecord = await findApiKeyByHash(hashApiKey(presentedKey));
+      keyRecord = await findGatewayApiKeyByHash(hashApiKey(presentedKey));
     } catch (error) {
       console.error(
         `[gateway] key lookup failed (${describeDbError(error)})`,
@@ -148,6 +172,27 @@ export async function POST(request: Request) {
     if (!keyRecord || keyRecord.revoked) {
       return invalidApiKey();
     }
+
+    // Check order: key auth -> rate limit -> (budget check, S14) -> body -> model -> forward.
+    // Redis errors/timeouts fail open inside checkRateLimit.
+    try {
+      const rateLimit = await checkRateLimit({
+        keyId: keyRecord.keyId,
+        rpmLimit: keyRecord.rpmLimit,
+      });
+      if (!rateLimit.allowed) {
+        return rateLimitExceeded(
+          rateLimit.limit,
+          rateLimit.remaining,
+          rateLimit.reset,
+        );
+      }
+    } catch {
+      // Fail open: rate limiting must never take the gateway down.
+    }
+
+    // Budget check (S14) goes here, after the rate limit and before reading
+    // the request body.
 
     let body: unknown;
 
@@ -339,6 +384,7 @@ function errorResponse(
   type: string,
   code: string,
   message: string,
+  headers?: HeadersInit,
 ): Response {
   return Response.json(
     {
@@ -348,6 +394,6 @@ function errorResponse(
         code,
       },
     },
-    { status },
+    { status, headers },
   );
 }
