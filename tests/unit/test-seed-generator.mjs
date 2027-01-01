@@ -56,8 +56,8 @@ const MODELS = [
   {
     provider: "gemini",
     modelName: "gemini-3.6-flash",
-    inputUsdPerM: "0.750000",
-    outputUsdPerM: "3.750000",
+    inputUsdPerM: "1.500000",
+    outputUsdPerM: "7.500000",
   },
   {
     provider: "gemini",
