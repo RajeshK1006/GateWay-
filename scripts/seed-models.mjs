@@ -19,10 +19,10 @@ if (!databaseUrl) {
 
 const sql = neon(databaseUrl);
 
-// Prices checked 2026-12-28 from official provider pages:
+// Prices checked 2026-12-28 from official provider pages (gemini-3.6-flash re-checked 2027-01-01):
 // - Groq: https://console.groq.com/docs/models and per-model pages
 // - Gemini: https://ai.google.dev/gemini-api/docs/pricing
-// See docs/database.md for per-row source URLs and known upcoming changes.
+// See docs/database.md for per-row source URLs and dates.
 const seedRows = [
   {
     provider: "groq",
@@ -63,8 +63,8 @@ const seedRows = [
   {
     provider: "gemini",
     modelName: "gemini-3.6-flash",
-    inputUsdPerM: "0.750000",
-    outputUsdPerM: "3.750000",
+    inputUsdPerM: "1.500000",
+    outputUsdPerM: "7.500000",
   },
   {
     provider: "gemini",
