@@ -2,7 +2,7 @@
 
 > **Requirement IDs:** DB-01 (dashboard: KPIs, spend over time, spend by team, top users, cost by model) · GW-03 (per-key rate limit, 429) · GW-04 (team monthly budget, 402) · RB-01 (team_lead sees only their team) · GW-07 (streaming, weekend)
 > **Branch flow:** every slice = one `feature/<name>` branch from `dev` → one PR into `dev` (squash). At the end of the week: promote `dev → main → qa → uat → prod` with merge commits. Only `dev` is deployed (https://tollgate-chi-ecru.vercel.app).
-> **Status:** S11 merged into `dev` (PR #30); S12 merged into `dev` (PR #31, `07e426e`); S13 implemented on `feature/gw-03-rate-limit` (PR pending into `dev`); S14 next. Update this file's checklist as slices merge.
+> **Status:** S11 merged into `dev` (PR #30); S12 merged into `dev` (PR #31, `07e426e`); S13 merged into `dev` (PR #32, `e8e4d23`); S14 implemented on `feature/gw-04-budget-guard` (PR pending into `dev`); S15 next. Update this file's checklist as slices merge.
 
 ---
 
@@ -42,10 +42,10 @@ By the end of Week 3:
 | Time zone | All buckets and "this month" use **IST (Asia/Kolkata)** calendar days/months | Matches `/logs`, the seed calibration and the INR budgets |
 | Redis | **Upstash Redis** (serverless, REST) + **`@upstash/ratelimit`** | Works from Vercel functions without connection pools; the standard pairing for per-key limits |
 | Rate limit algorithm | **Sliding window**, `rpm_limit` requests per 60 s, **per key** | Smooth limits without the burst problem of fixed windows |
-| Budget counter | Redis counter per team per IST month, in **integer micro-INR** (`cost_inr × 1,000,000`), incremented **after** each response | Exact integer math (no float drift); one cheap Redis read per request |
+| Budget counter | Redis counter per team per IST month, in **integer micro-INR** (`cost_inr × 1,000,000`), incremented **after** each response, with a **600 s (10 min) TTL** rebuilt from Postgres on miss | Exact integer math (no float drift); one cheap Redis read per request; the TTL rebuild self-corrects rebuild races/drift |
 | Budget source of truth | **Postgres** (`SUM(cost_inr)`); Redis is a cache rebuilt from Postgres when the key is missing | Redis can be flushed or lose data; the logs are the real ledger |
 | Budget semantics | **Soft limit**: the request that crosses the budget is allowed (its cost is only known after the response); every later request in that month gets 402 | Precise pre-charging is impossible without knowing the response size; documented as a known overshoot of at most one request per concurrent caller |
-| Redis unavailable | **Fail open** for both rate limit and budget (allow the request, log a safe reason) | A cache outage shouldn't take the whole gateway down; the key check (Postgres) still protects access |
+| Redis unavailable | **Fail open for rate limit only**; **budgets fall back to the Postgres SUM** (decision A) and log a safe reason once per breaker-open period; a Postgres failure returns 503 `budget_check_unavailable` | Rate limiting is a guard rail that must not take the gateway down; budgets are a billing control and stay enforced from the ledger even when Redis is down |
 | Key lookup cache | Cache the key lookup result in Redis for **60 s**, and **delete the cache entry on revoke** | Removes one Postgres query per request; revoke takes effect immediately |
 | team_lead model | `memberships.role = 'team_lead'` with `team_id` set; a user's **existing membership wins** over creating a personal org | A team_lead belongs to someone else's org and must not get a personal org on first visit |
 | team_lead onboarding | **Seed only in v1** (a demo team_lead user for Acme); no invite UI | Invites are out of v1 scope; the seed gives a real account to demo RB-01 |
@@ -106,7 +106,8 @@ If a dashboard query proves slow on real data, the fix is an index **with approv
 |---|---|---|
 | `gw:key:<sha256>` | `{ keyId, orgId, teamId, revoked, rpmLimit }` | 60 s (deleted on revoke) |
 | `gw:rl:<keyId>` | sliding-window state (managed by `@upstash/ratelimit`) | managed by the library |
-| `gw:budget:<teamId>:<YYYY-MM IST>` | month-to-date spend in micro-INR (integer) | ~40 days |
+| `gw:team:<teamId>` | `{ budgetInr: string \| null }` | 60 s (a future budget editor must delete it) |
+| `gw:budget:<teamId>:<YYYY-MM IST>` | month-to-date spend in micro-INR (integer) | 600 s (10 min; rebuilt from Postgres) |
 
 Redis never stores a full API key, a prompt or a response.
 
@@ -141,10 +142,11 @@ sequenceDiagram
             alt over limit
                 G-->>S: 429 rate_limit_exceeded (+ Retry-After)
             else within limit
+                G->>R: GET gw:team:<team> (60s; miss -> Postgres)
                 G->>R: GET gw:budget:<team>:<month>
-                alt counter missing
-                    G->>D: SUM(cost_inr) this IST month for team
-                    G->>R: SET counter
+                alt counter missing or Redis unavailable
+                    G->>D: SUM(cost_inr) this IST month for org+team
+                    G->>R: SET counter NX EX 600 (if Redis up)
                 end
                 alt spend ≥ budget
                     G-->>S: 402 budget_exceeded
@@ -159,26 +161,27 @@ sequenceDiagram
         end
     end
     G-)D: after(): request_logs row (with ownership)
-    G-)R: after(): INCRBY budget counter by cost (micro-INR)
+    G-)R: after(): Lua INCRBY budget counter by logged cost (micro-INR), only if counter exists
 ```
 
-Every rejection (401, 429, 402) **never calls the provider** and is **logged** with whatever ownership is known.
+Every rejection (401, 429, 402, 503 `budget_check_unavailable`) **never calls the provider** and is **logged** with whatever ownership is known. Budgets use decision A: when Redis is down the spend SUM is read directly from Postgres; when Postgres also fails the request gets 503 `budget_check_unavailable`. The budget is a soft limit (the crossing request is allowed).
 
 ### 5.2 Budget counter lifecycle (S14)
 
 ```mermaid
 flowchart TD
     A[Request with valid key] --> B{Counter key exists?<br/>gw:budget:team:month}
-    B -- no --> C[SUM cost_inr from Postgres<br/>for team, IST month]
-    C --> D[SET counter, TTL ~40 days]
+    B -- no --> C[SUM cost_inr from Postgres<br/>for org+team, IST month]
+    C --> D[SET counter NX EX 600]
     B -- yes --> E[Read counter]
     D --> E
     E --> F{spend ≥ monthly_budget_inr?}
     F -- yes --> G[402 budget_exceeded<br/>provider not called]
     F -- no --> H[Forward request]
-    H --> I[after: INCRBY counter by cost]
-    J[Owner raises the budget on /teams] --> K[Next request compares against new budget<br/>counter unchanged]
+    H --> I[after: log row then Lua INCRBY counter by exact cost<br/>only if counter exists]
+    J[Future budget editor changes budget<br/>and deletes gw:team cache] --> K[Next request compares against new budget<br/>counter unchanged]
     L[New IST month] --> M[New key name → starts from SUM = 0]
+    N[Redis unavailable/breaker/timeout] --> O[Read spend from Postgres SUM<br/>log once per open period; 402 still enforced]
 ```
 
 ### 5.3 Who sees what (S15)
@@ -234,11 +237,11 @@ flowchart LR
 - **Needs approval:** `@upstash/redis` + `@upstash/ratelimit`; an Upstash database (free tier); env vars `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (local + Vercel; set in Vercel before demoing live rate limits).
 - **Done when:** a key with `rpm_limit = 3` gets its 4th request in a minute rejected with 429 and the provider stub isn't called; revoking a key takes effect on the very next request despite the cache; with Redis unreachable, requests still work and a safe log line appears. **Verified 2026-12-31:** `test:rate-limit` 13/13, `test:rate-limit-integration` 6/6 (real DEV Upstash + stub provider, 429 headers/log, independent limits, 60 s cache/no secrets, unknown not cached, revoke 401 + new key works, fail-open/breaker/single safe log, env-unset), manual rpm_limit 3 key gave 200/200/200/429 with Retry-After 24 then 401 after revoke. No schema change.
 
-### S14 — Budget guard (GW-04) · `feature/gw-04-budget-guard`
+### S14 — Budget guard (GW-04) · `feature/gw-04-budget-guard` — implemented 2027-01-01
 
-- **Delivers:** budget check after the rate limit: compare the team's month-to-date spend (Redis counter, rebuilt from Postgres on miss) with `teams.monthly_budget_inr`; **402** `{ code: "budget_exceeded" }` when spend ≥ budget; `after()` increments the counter by the logged cost in micro-INR.
-- **Rules:** IST month boundaries; exact integer arithmetic; teams with no budget (NULL) are not blocked; soft-limit overshoot documented; 402s logged with ownership; fail open if Redis is down.
-- **Done when:** a test team with a ₹1 budget is blocked once its spend reaches ₹1; raising the budget unblocks the next request; a new key created for the demo's Platform team (already over budget) gets 402 on the live URL (the seed's own keys can't be used because their full values were discarded); counters match Postgres sums.
+- **Delivers:** budget check after the rate limit and before the body: compare the team's IST month-to-date spend (Redis micro-INR counter, rebuilt from Postgres on miss) with `teams.monthly_budget_inr`; **402** `{ error: { message: "Monthly budget exceeded for this team.", type: "insufficient_quota", code: "budget_exceeded" } }` when spend ≥ budget; **503** `budget_check_unavailable` when Postgres fails; `after()` increments the counter by the exact logged cost in micro-INR. Budget reads use a 60 s `gw:team:<teamId>` cache (`{ budgetInr }`); the spend counter `gw:budget:<teamId>:<YYYY-MM IST>` has a 600 s TTL and is written with `SET NX EX 600` on rebuild; the increment is an atomic Lua `EXISTS` + `INCRBY` only when the counter exists.
+- **Rules:** IST month boundaries; exact integer arithmetic (`toMicroInr` BigInt); teams with no budget (NULL) and teamless keys are not blocked; soft-limit overshoot documented; 402/503 logged via `after()` with ownership, cost 0 and null model/provider; Redis unavailable/breaker/timeout falls back to the direct Postgres SUM (decision A: budgets stay enforced) with one safe `[gateway] budget counter unavailable (<category>)` log per breaker-open period; increment failures swallowed with the same safe log; Postgres failure logs only a safe `describeDbError` category. No schema change, no new indexes/dependencies.
+- **Done when:** a test team with a ₹1 budget is blocked once its spend reaches ₹1; raising the budget unblocks the next request; a new key created for the demo's Platform team (already over budget) gets 402 on the live URL (the seed's own keys can't be used because their full values were discarded); counters match Postgres sums. **Verified 2027-01-01:** `test:budget` 6/6, `test:budget-integration` 10/10 (real DEV Upstash + DEV database + stub provider: ₹0.01 soft limit 200 then 402 exact body/no provider/owned cost-0 log, cache shape/TTLs, budget raise + cache delete, NULL budget/teamless, exact SUM×1e6 counter, IST month boundary, missing-counter rebuild 402, cross-org/team isolation, hanging Redis fallback 402 + one safe log, bad-DB 503 paths); all 28 Node suites 292 pass / 0 fail / 0 skipped, lint/`tsc --noEmit`/build passed, Playwright 24/24 clean. Manual local 2027-01-01: temporary Acme Corp (demo) Platform key via app key creation + `scripts/try-gateway.mjs` returned 200 (no error type/code) and logged cost ₹0.003139 because January IST MTD is ₹0.00 (the 2026-12-29 seed rows are December, no longer the current month); key revoked and temp rows/Redis keys cleaned, no key printed. No schema change.
 
 ### S15 — team_lead visibility (RB-01) · `feature/rb-01-team-lead`
 
@@ -266,13 +269,14 @@ flowchart LR
 | 401 | `invalid_api_key` | Key missing, malformed, unknown or revoked | No |
 | 503 | `key_lookup_unavailable` | Key lookup failed (Postgres) after one retry | No |
 | 429 | `rate_limit_exceeded` | Key over its `rpm_limit` in the last 60 s (`Retry-After` header) | No |
-| 402 | `budget_exceeded` | Team's IST month-to-date spend ≥ its monthly budget | No |
+| 402 | `budget_exceeded` | Team's IST month-to-date spend ≥ its monthly budget (soft limit; type `insufficient_quota`) | No |
 | 400 | `invalid_request` | Bad JSON / body | No |
 | 400 | `model_not_found` | Unknown model / provider not configured | No |
+| 503 | `budget_check_unavailable` | Postgres failed while reading the team budget or month-to-date spend (type `server_error`) | No |
 | 503 | `model_lookup_unavailable` | Model lookup failed after one retry | No |
 | 502 / upstream | `provider_error` / passthrough | Provider failed or returned an error | Yes |
 
-All errors use OpenAI's shape `{ "error": { "message", "type", "code" } }`. Redis outages do **not** produce errors (fail open).
+All errors use OpenAI's shape `{ "error": { "message", "type", "code" } }`. Rate-limit Redis outages fail open (no error); budget Redis outages fall back to Postgres and still enforce 402, while a Postgres failure returns 503 `budget_check_unavailable`.
 
 ---
 
@@ -284,7 +288,7 @@ All errors use OpenAI's shape `{ "error": { "message", "type", "code" } }`. Redi
 - [ ] Redis stores no full keys, prompts or responses; all Redis keys have TTLs.
 - [ ] Revoking a key deletes its cache entry; revoked keys are rejected on the next request.
 - [ ] 429 and 402 never call the provider and are logged with ownership.
-- [ ] Redis failures fail open with a safe log line (no connection strings or tokens).
+- [ ] Redis failures fail open for rate limits and fall back to Postgres for budgets, with a safe log line (no connection strings or tokens); Postgres budget failures return 503 safely.
 - [ ] Upstash credentials exist only in `.env.local` and Vercel env vars.
 
 ---
@@ -296,7 +300,7 @@ All errors use OpenAI's shape `{ "error": { "message", "type", "code" } }`. Redi
 | S11 | aggregate functions vs direct SQL on fixture rows (spend, requests, avg, error rate, daily series with zero days, IST boundaries); org isolation | /dashboard renders KPIs + chart for a seeded org; empty state; range switch |
 | S12 | team-vs-budget %, top users, cost by model vs SQL; IST month for budgets; isolation | breakdowns render; over-budget team highlighted; mobile layout |
 | S13 | 429 after `rpm_limit` (low limit test key), `Retry-After` present, stub not called; revoke invalidates cache; Redis down → fail open + safe log; 429 logged with ownership | — |
-| S14 | 402 at/over budget, stub not called; NULL budget never blocks; counter rebuilt from Postgres on miss; INCRBY after response; budget raise unblocks; IST month rollover; Redis down → fail open | /teams shows % used consistent with the dashboard |
+| S14 | 402 at/over budget, stub not called; NULL budget never blocks; counter rebuilt from Postgres on miss; INCRBY after response; budget raise unblocks; IST month rollover; Redis down → Postgres fallback still 402, Postgres down → 503 `budget_check_unavailable` | — (S14 has no UI change; `/teams` % consistency is covered by S12 dashboard tests) |
 | S15 | membership resolution (existing membership wins); team_lead scoping on every query and filter option; owner unchanged | team_lead sees only their team on /dashboard, /logs, /keys; /teams read-only |
 | GW-07 | SSE passthrough via stub; usage captured; log + counter after stream; disconnect mid-stream logs safely | — |
 
@@ -320,7 +324,7 @@ All existing suites stay green; counts reported against baselines every slice.
 - [x] S11: `/dashboard` with KPI cards and a 30-day spend chart, org-scoped
 - [x] S12: spend by team vs budget, top users, cost by model
 - [x] S13: per-key rate limit → 429; key cache with instant revoke; fail open on Redis outage
-- [ ] S14: team monthly budget → 402; Redis counter rebuilt from Postgres; fail open on Redis outage
+- [x] S14: team monthly budget → 402; Redis counter rebuilt from Postgres; Redis outage falls back to Postgres (decision A), Postgres failure → 503
 - [ ] S15: team_lead sees only their team everywhere; owner unchanged; demo team_lead account
 - [ ] Weekend: streaming responses with correct usage logging
 - [ ] Live demo updated on `dev` (Upstash env vars in Vercel); promoted `dev → main → qa → uat → prod`
@@ -329,8 +333,8 @@ All existing suites stay green; counts reported against baselines every slice.
 
 1. **Charts:** Recharts via the shadcn `chart` component (new dependency).
 2. **Redis:** Upstash Redis + `@upstash/ratelimit` (new dependencies, new free-tier account, two env vars locally and on Vercel).
-3. **Redis outage behaviour:** fail open for both rate limit and budget (proposed), or fail closed for the budget check.
-4. **Budget semantics:** soft limit — the request that crosses the budget is allowed (proposed).
+3. **Redis outage behaviour:** confirmed 2026-12-31 — rate limit fails open; budget falls back to Postgres and stays enforced (decision A), with 503 if Postgres also fails.
+4. **Budget semantics:** confirmed — soft limit: the request that crosses the budget is allowed; counter TTL 600 s rebuilt from Postgres (replacing the ~40-day proposal).
 5. **Dashboard location:** `/dashboard`, with "Overview" renamed to "Dashboard" for signed-in users.
 6. **team_lead onboarding:** seed-only demo team_lead in v1 (you create `lead+clerk_test@example.com` in Clerk).
 7. **Clerk sign-ups after Week 3:** stay Restricted until Week 4 plan limits (proposed), or add an org-level daily cap.

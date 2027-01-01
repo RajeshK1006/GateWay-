@@ -202,6 +202,11 @@ export function isRedisBreakerOpen(): boolean {
   return defaultBreaker.isOpen();
 }
 
+/** End instant of the current breaker-open period (for once-per-period logs). */
+export function getRedisBreakerOpenUntil(): number {
+  return defaultBreaker.openUntil();
+}
+
 export function markRedisFailure(category: RedisErrorCategory): void {
   defaultBreaker.recordFailure(category);
 }

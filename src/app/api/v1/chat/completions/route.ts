@@ -6,6 +6,19 @@ import {
   listModelIds,
   type ModelRecord,
 } from "@/lib/db/models";
+import {
+  BUDGET_ERROR_CODE,
+  BUDGET_ERROR_MESSAGE,
+  BUDGET_ERROR_TYPE,
+  BUDGET_UNAVAILABLE_CODE,
+  BUDGET_UNAVAILABLE_MESSAGE,
+  BUDGET_UNAVAILABLE_TYPE,
+} from "@/lib/gateway/budget";
+import {
+  checkTeamBudget,
+  incrementTeamBudgetCounter,
+  type BudgetCheckResult,
+} from "@/lib/gateway/budget-guard";
 import { findGatewayApiKeyByHash } from "@/lib/gateway/key-lookup";
 import { logRequest } from "@/lib/gateway/log";
 import {
@@ -67,7 +80,13 @@ export async function POST(request: Request) {
 
     try {
       after(async () => {
-        await logRequest(logInput);
+        const logged = await logRequest(logInput);
+        if (logged && logInput.teamId) {
+          await incrementTeamBudgetCounter({
+            teamId: logInput.teamId,
+            costInr: logged.costInr,
+          });
+        }
       });
     } catch {
       // Logging is best-effort and must never affect the gateway response.
@@ -124,6 +143,26 @@ export async function POST(request: Request) {
     );
   };
 
+  const budgetExceeded = (): Response => {
+    scheduleLog({ status: 402, model: null, provider: null });
+    return errorResponse(
+      402,
+      BUDGET_ERROR_TYPE,
+      BUDGET_ERROR_CODE,
+      BUDGET_ERROR_MESSAGE,
+    );
+  };
+
+  const budgetCheckUnavailable = (): Response => {
+    scheduleLog({ status: 503, model: null, provider: null });
+    return errorResponse(
+      503,
+      BUDGET_UNAVAILABLE_TYPE,
+      BUDGET_UNAVAILABLE_CODE,
+      BUDGET_UNAVAILABLE_MESSAGE,
+    );
+  };
+
   const modelNotFound = async (requestedModel: string): Promise<Response> => {
     let validIds: string[];
 
@@ -173,7 +212,7 @@ export async function POST(request: Request) {
       return invalidApiKey();
     }
 
-    // Check order: key auth -> rate limit -> (budget check, S14) -> body -> model -> forward.
+    // Check order: key auth -> rate limit -> budget -> body -> model -> forward.
     // Redis errors/timeouts fail open inside checkRateLimit.
     try {
       const rateLimit = await checkRateLimit({
@@ -191,8 +230,32 @@ export async function POST(request: Request) {
       // Fail open: rate limiting must never take the gateway down.
     }
 
-    // Budget check (S14) goes here, after the rate limit and before reading
-    // the request body.
+    // Check order: key auth -> rate limit -> budget -> body -> model -> forward.
+    // Skip entirely when the key has no team; a NULL team budget skips the
+    // spend read inside checkTeamBudget. Redis outages fall back to Postgres
+    // (budgets stay enforced); Postgres failures return 503. The limit is a
+    // soft limit: the request that crosses the budget is allowed.
+    if (keyRecord.teamId && keyRecord.orgId) {
+      let budgetCheck: BudgetCheckResult;
+      try {
+        budgetCheck = await checkTeamBudget({
+          orgId: keyRecord.orgId,
+          teamId: keyRecord.teamId,
+        });
+      } catch (error) {
+        console.error(
+          `[gateway] budget check failed (${describeDbError(error)})`,
+        );
+        return budgetCheckUnavailable();
+      }
+
+      if (budgetCheck.status === "exceeded") {
+        return budgetExceeded();
+      }
+      if (budgetCheck.status === "unavailable") {
+        return budgetCheckUnavailable();
+      }
+    }
 
     let body: unknown;
 

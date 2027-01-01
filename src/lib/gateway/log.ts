@@ -5,6 +5,10 @@ import { requestLogs } from "@/lib/db/schema";
 import { calculateCostInr, parseUsdToInr } from "@/lib/gateway/cost";
 import { extractTokenUsage, nonNegativeInteger } from "@/lib/gateway/usage";
 
+export type RequestLogResult = {
+  costInr: string;
+};
+
 export type RequestLogInput = {
   model: string | null;
   provider: string | null;
@@ -80,11 +84,13 @@ async function resolveCostInr(input: {
  * unreadable upstream body must not affect the gateway response. It is
  * intended to run inside `after()` from `next/server`.
  */
-export async function logRequest(input: RequestLogInput): Promise<void> {
+export async function logRequest(
+  input: RequestLogInput,
+): Promise<RequestLogResult | null> {
   try {
     const db = getDb();
     if (!db) {
-      return;
+      return null;
     }
 
     const { promptTokens, completionTokens } = extractTokenUsage(
@@ -114,11 +120,16 @@ export async function logRequest(input: RequestLogInput): Promise<void> {
         featureTag: input.featureTag,
       });
     });
+
+    // The exact cost string written above is returned so the gateway can
+    // increment the team budget counter by the same value.
+    return { costInr };
   } catch (error) {
     // Keep the message safe: no connection string, headers, prompt, response
     // content, or API key may be printed.
     console.error(
       `[request-logging] failed to write request_logs row (${describeDbError(error)})`,
     );
+    return null;
   }
 }
